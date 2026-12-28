@@ -8,7 +8,7 @@ Tiny files, photos, text and links between Windows laptops and phones, yours and
 2. Run `Beam-Setup.exe`. If Windows says *"Windows protected your PC"*, click **More info → Run anyway**. Beam isn't signed with a paid certificate, that's all.
 3. Setup asks for the invite link, your name, and then shows a QR code to connect your phone. About two minutes.
 
-Your phone doesn't install anything from a store: Beam on the phone is a web app you add to your Home Screen (setup walks you through it). Notifications work on iPhone (iOS 16.4+) and Android.
+Your phone doesn't install anything from a store: Beam on the phone is a web app you add to your Home Screen, on iPhone from Safari (setup walks you through it, and then asks you to turn on notifications). Notifications work on iPhone (iOS 16.4+) and Android.
 
 ## Using it
 
@@ -26,9 +26,11 @@ Your phone doesn't install anything from a store: Beam on the phone is a web app
 - You get a notification saying who it's from. Text is copied to the clipboard automatically. Files stay in Beam until you **drag them out**, **Copy** them (then Ctrl+V anywhere), **Save to Downloads** or **Open** them.
 
 **Friends**
-- Everyone on your Beam server is a friend. To add someone: Beam → **Settings → Invite a friend** (or the **Invite a friend** button under the drop zone). It copies a link that works once, for 14 days. Send it to them.
+- You can send things to your friends: whoever invited you, the people you invited, and anyone who accepts your friend request. To bring in someone new: Beam → **Settings → Invite a friend** (or the **Invite a friend** button under the drop zone). It copies a link that works once, for 14 days. Send it to them.
 - You only see each other's names, never which devices a friend has or whether they're on.
-- Change your name in **Settings → Your name**.
+- **Settings** lists everyone on your Beam server. **Add** sends a friend request, which they accept or not, on the laptop or the phone. **Remove** works both ways: neither can send to the other.
+- Whoever runs the server also gets **Settings → Friends manager**: who is friends with whom, to connect or disconnect any two without a request.
+- Change your name in **Settings → Your name**, and the language in **Settings → Language**: Spanish or English, for your laptop and your phone at once. New accounts start in Spanish.
 - New phone or second laptop? **Settings → Pair a phone → Show code**. A laptop's setup accepts that 6-digit code too ("Already use Beam on another device?").
 
 ## How it works

@@ -23,12 +23,22 @@
       <div class="logo"><span></span></div>
       <h1>Beam</h1>
       <p class="lead">Send things between your iPhone and laptop in one tap.</p>
-      <div class="onb-card">
-        <p class="onb-title">First, add it to your Home Screen</p>
+      <div class="onb-card" id="notSafari">
+        <p class="onb-title">First, open this page in Safari</p>
         <ol class="onb-steps">
-          <li><span class="step-ico" data-icon="share"></span><span>Tap <b>Share</b> in Safari's toolbar</span></li>
-          <li><span class="step-ico" data-icon="plusSquare"></span><span>Choose <b>Add to Home Screen</b></span></li>
-          <li><span class="step-ico" data-icon="appIcon"></span><span>Open <b>Beam</b> from your Home Screen</span></li>
+          <li><span class="step-ico" data-icon="copy"></span><button class="btn primary" id="copyForSafari"><span data-icon="copy"></span>Copy link</button></li>
+          <li><span class="step-ico" data-icon="globe"></span><span>Open <b>Safari</b>, the blue compass</span></li>
+          <li><span class="step-ico" data-icon="clipboard"></span><span>Paste the link in the address bar and go</span></li>
+        </ol>
+        <p class="fine">Beam is added to your iPhone from Safari. That way it works like an app and can notify you.</p>
+      </div>
+      <div class="onb-card" id="inSafari">
+        <p class="onb-title">Now, add it to your Home Screen</p>
+        <ol class="onb-steps">
+          <li><span class="step-ico" data-icon="share"></span><span>Tap <b>Share</b>. If you don't see it, tap <b>···</b> first</span></li>
+          <li><span class="step-ico" data-icon="plusSquare"></span><span>Scroll down, choose <b>Add to Home Screen</b> and tap <b>Add</b></span></li>
+          <li><span class="step-ico" data-icon="appIcon"></span><span>Leave Safari and open <b>Beam</b> from your Home Screen</span></li>
+          <li><span class="step-ico" data-icon="laptop"></span><span>Type the code your laptop shows</span></li>
         </ol>
         <p class="fine">iPhone only allows notifications for apps opened from the Home Screen.</p>
       </div>
@@ -45,6 +55,32 @@
       <p class="lead">Type the code Beam shows on your laptop. To get a new one: Beam → <b>Settings</b> → <b>Pair a phone</b>.</p>
       <input id="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••">
       <button class="btn primary wide" id="pairBtn">Pair</button>
+    </div>
+  </section>
+
+  <!-- Onboarding: notifications, right after pairing -->
+  <section id="notify" class="screen onboarding" hidden>
+    <div class="aurora"><i></i><i></i><i></i></div>
+    <div class="onb-body">
+      <div class="big-ico" data-icon="bell"></div>
+      <h1>Turn on notifications</h1>
+      <p class="lead">So your phone tells you when something arrives. Without them, you only find out by opening Beam.</p>
+      <button class="btn primary wide" id="notifyOn">Turn them on</button>
+      <p class="fine">Your phone will ask next. Tap <b>Allow</b>.</p>
+      <button class="link-btn" id="notifyLater">Not now</button>
+    </div>
+  </section>
+
+  <!-- Onboarding: Home Screen on Android, where it isn't needed for notifications -->
+  <section id="addapp" class="screen onboarding" hidden>
+    <div class="aurora"><i></i><i></i><i></i></div>
+    <div class="onb-body">
+      <div class="big-ico" data-icon="appIcon"></div>
+      <h1>Add Beam to your Home Screen</h1>
+      <p class="lead">It opens like any other app, and you'll always find it.</p>
+      <button class="btn primary wide" id="addNow" hidden>Add it</button>
+      <p class="onb-card" id="addHow">In your browser, tap <b>⋮</b> → <b>Add to Home screen</b> or <b>Install app</b>.</p>
+      <button class="link-btn" id="addLater">Continue</button>
     </div>
   </section>
 
@@ -86,7 +122,7 @@
         <div class="quick">
           <button class="tile" id="pasteBtn"><span data-icon="clipboard"></span>Paste</button>
           <button class="tile" id="textBtn"><span data-icon="text"></span>Text</button>
-          <label class="tile"><span data-icon="camera"></span>Camera<input type="file" id="cameraInput" accept="image/*" capture="environment"></label>
+          <label class="tile"><span data-icon="camera"></span><div>Camera</div><input type="file" id="cameraInput" accept="image/*" capture="environment"></label>
         </div>
 
         <div class="composer" id="composer" hidden>
@@ -131,9 +167,17 @@
         <div class="group">
           <div class="row">
             <span class="row-ico" data-icon="user" style="--c:#ff9f1c"></span>
-            <div class="row-main"><div id="meName">…</div><div class="row-sub" id="friendsSub">…</div></div>
+            <div class="row-main"><div id="meName">…</div></div>
+          </div>
+          <div class="row">
+            <span class="row-ico" data-icon="globe" style="--c:#5b6cff"></span>
+            <div class="row-main"><div>Language</div><div class="row-sub">On this phone and your laptop</div></div>
+            <div class="seg" id="langSeg"><button data-lang="es">Español</button><button data-lang="en">English</button></div>
           </div>
         </div>
+
+        <h2 class="group-title">Friends</h2>
+        <div class="group" id="people"></div>
 
         <h2 class="group-title">Laptop</h2>
         <div class="group">
@@ -153,7 +197,7 @@
     <nav class="tabbar">
       <button data-tab="inbox"><span class="tb-ico" data-icon="inbox"></span><span>Inbox</span><b class="badge" id="badge" hidden></b></button>
       <button data-tab="send" class="on"><span class="tb-ico" data-icon="send"></span><span>Send</span></button>
-      <button data-tab="settings"><span class="tb-ico" data-icon="gear"></span><span>Settings</span></button>
+      <button data-tab="settings"><span class="tb-ico" data-icon="gear"></span><span>Settings</span><b class="badge" id="askBadge" hidden></b></button>
     </nav>
   </section>
 
@@ -222,6 +266,7 @@
   </div>
 
   <div id="toast"></div>
+  <script src="/i18n.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

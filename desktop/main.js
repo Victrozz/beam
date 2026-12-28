@@ -12,6 +12,7 @@ const crypto = require('crypto');
 const { fileURLToPath } = require('url');
 const qrcode = require('qrcode-generator');
 const { checkRoute } = require('./route');
+const { t, setLang } = require('./ui/i18n');
 
 const ROOT = process.env.BEAM_HOME || path.join(process.env.LOCALAPPDATA, 'Beam');
 const SANDBOX = !!process.env.BEAM_HOME; // a test copy: leaves the real shortcuts, startup entry and hotkey alone
@@ -39,6 +40,7 @@ function loadConfig() {
   config.notify ??= true;
   config.target ||= 'self:phone';
   if (config.server) config.server = config.server.replace(/\/+$/, '');
+  setLang(config.me?.lang);
 }
 function saveConfig() {
   const { server, token, hotkey, copyText, notify, target, me, exe } = config;
@@ -57,6 +59,8 @@ function loadHistory() {
     h.toLabel = h.toLabel?.replace(/'s (laptop|phone)$/, '');
     h.warn = null;
   }
+  // Up to 3.2 the warning was kept as the text shown; now it's 'later' or 'muted' and the panel words it.
+  for (const h of history) if (h.warn?.includes(' ')) h.warn = /within 24 h/.test(h.warn) ? 'later' : 'muted';
   // Sends interrupted by a quit can't be resumed; show them as failed so they can be retried.
   for (const h of history) if (h.status === 'sending') { h.status = 'failed'; h.error = 'Interrupted'; }
   const cutoff = Date.now() - RETENTION_MS;
@@ -71,12 +75,12 @@ function persist() {
 const newId = () => crypto.randomBytes(6).toString('hex');
 
 // ---------- state shared with the panel ----------
-const status = { conn: 'connecting', phoneSubs: null, friends: [] };
+const status = { conn: 'connecting', phoneSubs: null, friends: [], people: null, owner: false };
 
 // Where things go: your own phone, or a friend (it reaches all their devices). Keys are "self:phone" or the friend's id.
 function targets() {
   return [
-    { key: 'self:phone', user: null, label: 'My phone', short: 'your phone', online: status.phoneSubs > 0 },
+    { key: 'self:phone', user: null, label: t('My phone'), short: t('your phone'), online: status.phoneSubs > 0 },
     ...status.friends.map((f) => ({ key: f.id, user: f.id, label: f.name, short: f.name })),
   ];
 }
@@ -90,6 +94,7 @@ function snapshot() {
     history: history.slice(0, 200),
     status,
     me: config.me || null,
+    lang: config.me?.lang || 'es',
     targets: targets(),
     target: targetFor(config.target).key,
     unread: history.filter((h) => h.dir === 'in' && !h.seen).length,
@@ -183,18 +188,21 @@ function updateTray() {
   const unread = history.some((h) => h.dir === 'in' && !h.seen);
   const online = status.conn === 'online' || status.conn === 'polling';
   tray.setImage(path.join(ASSETS, !online ? 'tray-off.ico' : unread ? 'tray-unread.ico' : 'tray-on.ico'));
-  tray.setToolTip(!isSetUp() ? 'Beam · Not set up yet' : `Beam · ${online ? 'Connected' : status.conn === 'connecting' ? 'Connecting…' : 'Offline'}`);
+  tray.setToolTip(!isSetUp() ? t('Beam · Not set up yet') : t('Beam · {state}', { state: t(online ? 'Connected' : status.conn === 'connecting' ? 'Connecting…' : 'Offline') }));
 }
 function createTray() {
   tray = new Tray(path.join(ASSETS, 'tray-off.ico'));
   tray.on('click', () => (isSetUp() ? togglePanel() : openSetup()));
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Open Beam', click: () => (isSetUp() ? showPanel('full') : openSetup()) },
-    { label: 'Received files folder', click: () => shell.openPath(INBOX) },
-    { type: 'separator' },
-    { label: 'Quit Beam', click: quit },
-  ]));
+  trayMenu();
   updateTray();
+}
+function trayMenu() {
+  tray?.setContextMenu(Menu.buildFromTemplate([
+    { label: t('Open Beam'), click: () => (isSetUp() ? showPanel('full') : openSetup()) },
+    { label: t('Received files folder'), click: () => shell.openPath(INBOX) },
+    { type: 'separator' },
+    { label: t('Quit Beam'), click: quit },
+  ]));
 }
 
 // ---------- hotkey ----------
@@ -249,8 +257,8 @@ async function pump() {
       const data = await res.json();
       entry.status = 'sent';
       entry.warn = target.user
-        ? (data.reached ? null : `${target.label} will get it next time they open Beam (within 24 h)`)
-        : data.pushed === 0 ? 'Your phone won\'t be notified. Turn on notifications in Beam on the phone' : null;
+        ? (data.reached ? null : 'later')
+        : data.pushed === 0 ? 'muted' : null;
       if (!target.user) status.phoneSubs = data.pushed;
     } catch (e) {
       entry.status = 'failed';
@@ -436,12 +444,24 @@ setInterval(async () => {
   setConn(ok ? 'polling' : 'offline');
 }, 20000);
 
+// Who this laptop is signed in as, with the language they picked (on either device).
+function setMe(me) {
+  config.me = me;
+  saveConfig();
+  setLang(me?.lang);
+  trayMenu();
+}
+
 async function refreshStatus() {
   try {
     const s = await (await api('/api/status')).json();
     status.phoneSubs = s.subs;
     status.friends = s.friends || [];
-    if (s.me && JSON.stringify(s.me) !== JSON.stringify(config.me)) { config.me = s.me; saveConfig(); }
+    status.owner = !!s.owner;
+    const before = status.people;
+    status.people = s.people || [];
+    if (before) for (const p of status.people) if (p.state === 'received' && before.find((b) => b.id === p.id)?.state !== 'received') notifyRequest(p);
+    if (s.me && JSON.stringify(s.me) !== JSON.stringify(config.me)) setMe(s.me);
     pushState();
     syncSendTo();
   } catch {}
@@ -488,14 +508,19 @@ function notifyReceived(entry) {
   if (!config.notify || !Notification.isSupported()) return;
   const isImage = entry.mime?.startsWith('image/') && !/heic/.test(entry.mime);
   const n = new Notification({
-    title: entry.kind === 'text'
-      ? `Text from ${entry.from || 'your phone'}${config.copyText ? ', copied' : ''}`
-      : `From ${entry.from || 'your phone'}`,
+    title: t(entry.kind !== 'text' ? 'From {from}' : config.copyText ? 'Text from {from}, copied' : 'Text from {from}', { from: entry.from || t('your phone') }),
     body: entry.kind === 'text' ? entry.text.slice(0, 200) : entry.name,
     icon: isImage ? entry.path : path.join(ASSETS, 'app.png'),
     silent: false,
   });
   n.on('click', () => showPanel('full', { highlight: entry.id }));
+  n.show();
+}
+
+function notifyRequest(p) {
+  if (!config.notify || !Notification.isSupported()) return;
+  const n = new Notification({ title: t('Friend request from {name}', { name: p.name }), body: t('Click to answer in Beam'), icon: path.join(ASSETS, 'app.png') });
+  n.on('click', () => showPanel('full').then(() => send('ui', { type: 'settings' })));
   n.show();
 }
 
@@ -529,25 +554,25 @@ async function itemAction(id, act) {
   switch (act) {
     case 'open':
       if (entry.kind === 'text') {
-        const t = entry.text.trim();
-        if (/^https?:\/\/\S+$/.test(t)) shell.openExternal(t);
+        const isLink = /^https?:\/\/\S+$/.test(entry.text.trim());
+        if (isLink) shell.openExternal(entry.text.trim());
         else clipboard.writeText(entry.text).catch(() => {});
-        return { ok: true, msg: /^https?:\/\//.test(t) ? null : 'Copied' };
+        return { ok: true, msg: isLink ? null : t('Copied') };
       }
-      if (!exists) return { ok: false, msg: 'File no longer exists' };
+      if (!exists) return { ok: false, msg: t('File no longer exists') };
       shell.openPath(entry.path);
       return { ok: true };
     case 'copy':
-      if (entry.kind === 'text') { await clipboard.writeText(entry.text); return { ok: true, msg: 'Copied' }; }
-      if (!exists) return { ok: false, msg: 'File no longer exists' };
-      return (await copyFileToClipboard(entry.path, entry.mime?.startsWith('image/'))) ? { ok: true, msg: 'Copied, paste anywhere' } : { ok: false, msg: 'Couldn\'t copy' };
+      if (entry.kind === 'text') { await clipboard.writeText(entry.text); return { ok: true, msg: t('Copied') }; }
+      if (!exists) return { ok: false, msg: t('File no longer exists') };
+      return (await copyFileToClipboard(entry.path, entry.mime?.startsWith('image/'))) ? { ok: true, msg: t('Copied, paste anywhere') } : { ok: false, msg: t('Couldn\'t copy') };
     case 'save': {
-      if (entry.kind === 'text' || !exists) return { ok: false, msg: 'Nothing to save' };
+      if (entry.kind === 'text' || !exists) return { ok: false, msg: t('Nothing to save') };
       const dest = uniquePath(app.getPath('downloads'), entry.name);
       await fsp.copyFile(entry.path, dest);
       entry.savedTo = dest;
       persist();
-      return { ok: true, msg: 'Saved to Downloads' };
+      return { ok: true, msg: t('Saved to Downloads') };
     }
     case 'reveal':
       if (entry.savedTo && fs.existsSync(entry.savedTo)) shell.showItemInFolder(entry.savedTo);
@@ -575,7 +600,7 @@ function install({ startup = true } = {}) {
   if (SANDBOX) return;
   const icon = path.join(ASSETS, 'app.ico');
   shell.writeShortcutLink(path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Beam.lnk'),
-    { target: process.execPath, args: launchArgs(), icon, iconIndex: 0, appUserModelId: AUMID, description: 'Send files to your phone and friends' });
+    { target: process.execPath, args: launchArgs(), icon, iconIndex: 0, appUserModelId: AUMID, description: t('Send files to your phone and friends') });
   fs.rm(path.join(SEND_TO(), 'iPhone (Beam).lnk'), { force: true }, () => {}); // name used before friends existed
   config.exe = process.execPath;
   saveConfig();
@@ -587,11 +612,12 @@ function install({ startup = true } = {}) {
   if (app.isPackaged && !process.execPath.startsWith(oldApp + path.sep)) require('original-fs').rm(oldApp, { recursive: true, force: true }, () => {});
 }
 
-// Right-click → Send to → "My phone (Beam)", "Diego (Beam)", ...
+// Right-click → Send to → "Mi móvil (Beam)", "Diego (Beam)", ...
+const PHONE_LNK = { es: 'Mi móvil (Beam).lnk', en: 'My phone (Beam).lnk' };
 let sendToKey = '';
 function syncSendTo(force = false) {
   if (SANDBOX) return;
-  if (!force && !fs.existsSync(path.join(SEND_TO(), 'My phone (Beam).lnk'))) return; // not installed (e.g. running from source)
+  if (!force && !['es', 'en'].some((l) => fs.existsSync(path.join(SEND_TO(), PHONE_LNK[l])))) return; // not installed (e.g. running from source)
   const list = targets();
   const key = JSON.stringify(list.map((t) => [t.key, t.label]));
   if (key === sendToKey && !force) return;
@@ -600,9 +626,9 @@ function syncSendTo(force = false) {
   try {
     for (const f of fs.readdirSync(SEND_TO())) if (f.endsWith(' (Beam).lnk') && !want.has(f)) fs.rmSync(path.join(SEND_TO(), f), { force: true });
   } catch {}
-  for (const [file, t] of want) {
+  for (const [file, target] of want) {
     shell.writeShortcutLink(path.join(SEND_TO(), file), {
-      target: process.execPath, args: launchArgs(`--to=${t.key}`), icon: path.join(ASSETS, 'app.ico'), iconIndex: 0, description: `Send to ${t.label} with Beam`,
+      target: process.execPath, args: launchArgs(`--to=${target.key}`), icon: path.join(ASSETS, 'app.ico'), iconIndex: 0, description: t('Send to {to} with Beam', { to: target.label }),
     });
   }
 }
@@ -631,7 +657,7 @@ function openSetup() {
   if (setupWin && !setupWin.isDestroyed()) { setupWin.show(); setupWin.focus(); return; }
   setupWin = new BrowserWindow({
     width: 560, height: 660, show: false, frame: false, transparent: true, backgroundColor: '#00000000', resizable: false, maximizable: false,
-    fullscreenable: false, title: 'Set up Beam', icon: path.join(ASSETS, 'app.ico'),
+    fullscreenable: false, title: t('Set up Beam'), icon: path.join(ASSETS, 'app.ico'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
   setupWin.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -677,7 +703,7 @@ const qrSvg = (text) => {
 };
 async function pairCode() {
   const { code, expires } = await (await api('/api/pair/start', { method: 'POST' })).json();
-  const url = `${config.server}/?pair=${code}`;
+  const url = `${config.server}/?pair=${code}&lang=${config.me?.lang || 'es'}`;
   return { code, expires, url, qr: qrSvg(url), host: new URL(config.server).host };
 }
 
@@ -735,7 +761,7 @@ ipcMain.handle('send-text', (_e, text) => { sendText(text); return true; });
 ipcMain.handle('send-blob', (_e, { name, mime, data }) => { sendBuffer(safeName(name), mime, Buffer.from(data)); return true; });
 ipcMain.handle('paste', () => paste());
 ipcMain.handle('browse', async () => {
-  const r = await dialog.showOpenDialog(alive() ? win : undefined, { title: 'Send to iPhone', properties: ['openFile', 'multiSelections'] });
+  const r = await dialog.showOpenDialog(alive() ? win : undefined, { title: t('Send to {to}', { to: targetFor(config.target).label }), properties: ['openFile', 'multiSelections'] });
   if (!r.canceled) sendPaths(r.filePaths);
   return !r.canceled;
 });
@@ -754,17 +780,26 @@ ipcMain.handle('invite', async () => {
   await clipboard.writeText(inv.url).catch(() => {});
   return inv;
 });
-ipcMain.handle('rename', async (_e, name) => {
-  config.me = await (await api('/api/me', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) })).json();
-  saveConfig();
+// Asks, accepts, says no or removes, depending on where the two of you stand.
+ipcMain.handle('friend', async (_e, id, on) => {
+  await api(`/api/friends/${id}`, { method: on ? 'POST' : 'DELETE' });
+  await refreshStatus();
+});
+ipcMain.handle('link-people', async (_e, a, b, on) => {
+  await api('/api/people/link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ a, b, on }) });
+  await refreshStatus();
+});
+ipcMain.handle('set-me', async (_e, patch) => { // { name } or { lang }
+  setMe(await (await api('/api/me', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) })).json());
   pushState();
+  syncSendTo();
   return config.me;
 });
 ipcMain.handle('copy-text', (_e, text) => clipboard.writeText(text));
 
 // Setup window
 ipcMain.handle('setup:info', async () => ({
-  clipboard: String(await clipboard.readText().catch(() => '')).trim().slice(0, 300), hotkey: config.hotkey, setUp: isSetUp(), me: config.me || null,
+  clipboard: String(await clipboard.readText().catch(() => '')).trim().slice(0, 300), hotkey: config.hotkey, setUp: isSetUp(), me: config.me || null, lang: config.me?.lang || 'es',
 }));
 ipcMain.handle('setup:check', async (_e, input) => {
   const inv = parseInvite(input);
@@ -779,8 +814,8 @@ ipcMain.handle('setup:join', async (_e, { input, name }) => {
   const data = inv.kind === 'pair'
     ? await publicCall(inv.server, '/api/pair/claim', { code: inv.code })
     : await publicCall(inv.server, '/api/join', { code: inv.code, name });
-  Object.assign(config, { server: inv.server.replace(/\/+$/, ''), token: data.token, me: data.user });
-  saveConfig();
+  Object.assign(config, { server: inv.server.replace(/\/+$/, ''), token: data.token });
+  setMe(data.user);
   dropSocket();
   install();
   updateTray();
@@ -796,7 +831,7 @@ ipcMain.handle('setup:close', () => { if (setupWin && !setupWin.isDestroyed()) s
 ipcMain.handle('set-config', (_e, patch) => {
   if ('hotkey' in patch) {
     const prev = config.hotkey;
-    if (!registerHotkey(patch.hotkey)) { registerHotkey(prev); pushState(); return { ok: false, msg: `${patch.hotkey} is taken by another app` }; }
+    if (!registerHotkey(patch.hotkey)) { registerHotkey(prev); pushState(); return { ok: false, msg: t('{key} is taken by another app', { key: patch.hotkey }) }; }
     config.hotkey = patch.hotkey;
   }
   if ('copyText' in patch) config.copyText = !!patch.copyText;
@@ -842,7 +877,7 @@ app.whenReady().then(() => {
   createTray();
   if (!SANDBOX) registerHotkey(config.hotkey);
   if (!hotkeyOk && !SANDBOX && Notification.isSupported()) {
-    new Notification({ title: 'Beam hotkey unavailable', body: `${config.hotkey} is used by another app. Pick another one in Beam → Settings.` }).show();
+    new Notification({ title: t('Beam hotkey unavailable'), body: t('{key} is used by another app. Pick another one in Beam → Settings.', { key: config.hotkey }) }).show();
   }
   connect();
   initUpdates();

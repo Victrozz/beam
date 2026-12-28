@@ -9,6 +9,7 @@ const PAIR_MS = 10 * 60 * 1000;
 const INVITE_MS = 14 * 24 * 3600 * 1000;
 const INVITE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I to misread
 const DEVICES = ['phone', 'laptop'];
+const LANGS = ['es', 'en'];           // the first one is everyone's until they switch
 const ANY = 'any';                    // to_dev of things sent to a friend: they reach all their devices
 
 export default {
@@ -27,6 +28,10 @@ const newId = () => hex(crypto.getRandomValues(new Uint8Array(9)));
 const sha256 = async (s) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
 const inviteCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => INVITE_ABC[b % 32]).join('');
 const cleanInvite = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const PUSH = {
+  es: { laptop: 'Desde tu portátil', from: n => `De ${n}`, items: n => `${n} cosas`, test: 'Las notificaciones funcionan 🎉', ask: n => `Solicitud de amistad de ${n}`, answer: 'Responde en Beam → Ajustes' },
+  en: { laptop: 'From your laptop', from: n => `From ${n}`, items: n => `${n} items`, test: 'Notifications work 🎉', ask: n => `Friend request from ${n}`, answer: 'Answer in Beam → Settings' },
+};
 const cleanName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40);
 
 function sameSecret(a, b) {
@@ -37,7 +42,8 @@ function sameSecret(a, b) {
 }
 
 // One instance holds everything: users, items, file chunks, push subscriptions, laptop sockets.
-// Every user sees every other user as a friend.
+// Everyone on the server sees everyone's name, but things only go between friends. Friends come in pairs: an invite
+// connects whoever made it with whoever uses it, and anyone else takes a request that the other one accepts.
 export class Hub extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -52,13 +58,16 @@ export class Hub extends DurableObject {
       CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS tokens (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, by_user TEXT NOT NULL, expires INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS friends (a TEXT NOT NULL, b TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (a, b));
+      CREATE TABLE IF NOT EXISTS requests (a TEXT NOT NULL, b TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (a, b));
       CREATE TABLE IF NOT EXISTS pairs (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL);
     `);
     this.addColumns('items', ['from_user', 'to_user', 'from_dev', 'to_dev', 'phone_got']);
     this.addColumns('subs', ['user_id']);
+    this.addColumns('users', ['lang']);
     // Laptop keepalives are answered without waking the object up.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
-    ctx.blockConcurrencyWhile(() => this.adoptOwner());
+    ctx.blockConcurrencyWhile(async () => { await this.adoptOwner(); this.splitFriends(); });
   }
 
   addColumns(table, cols) {
@@ -71,13 +80,30 @@ export class Hub extends DurableObject {
   async adoptOwner() {
     if (!this.env.TOKEN) return;
     const hash = await sha256(this.env.TOKEN);
-    if (this.sql.exec('SELECT 1 FROM tokens WHERE hash = ?', hash).toArray().length) return;
-    const id = newId();
+    this.owner = this.sql.exec('SELECT user_id FROM tokens WHERE hash = ?', hash).toArray()[0]?.user_id;
+    if (this.owner) return;
+    const id = this.owner = newId();
     this.sql.exec('INSERT INTO users (id, name, created) VALUES (?, ?, ?)', id, cleanName(this.env.OWNER_NAME) || 'Me', Date.now());
     this.sql.exec('INSERT INTO tokens (hash, user_id, created) VALUES (?, ?, ?)', hash, id, Date.now());
     this.sql.exec(`UPDATE items SET from_user = ?, to_user = ?, to_dev = substr(dir, 4),
       from_dev = CASE dir WHEN 'to_phone' THEN 'laptop' ELSE 'phone' END WHERE to_user IS NULL`, id, id);
     this.sql.exec('UPDATE subs SET user_id = ? WHERE user_id IS NULL', id);
+  }
+
+  // Up to 3.2 everyone on the server was friends with everyone. Who invited whom wasn't kept, so the accounts from
+  // then stay friends with the owner only, who can connect them in the friends manager.
+  splitFriends() {
+    if (!this.owner || this.kvGet('friends')) return;
+    for (const u of this.sql.exec('SELECT id FROM users WHERE id != ? ORDER BY created', this.owner).toArray()) this.link(this.owner, u.id);
+    this.kvSet('friends', '1');
+  }
+
+  link(x, y) {
+    this.unlink(x, y);
+    for (const [a, b] of [[x, y], [y, x]]) this.sql.exec('INSERT INTO friends (a, b, created) VALUES (?, ?, ?)', a, b, Date.now());
+  }
+  unlink(x, y) { // also drops a request between them that nobody answered
+    for (const t of ['friends', 'requests']) this.sql.exec(`DELETE FROM ${t} WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)`, x, y, y, x);
   }
 
   kvGet(k) { return this.sql.exec('SELECT v FROM kv WHERE k = ?', k).toArray()[0]?.v; }
@@ -93,7 +119,12 @@ export class Hub extends DurableObject {
 
   async userFor(token) {
     if (!token) return null;
-    return this.sql.exec('SELECT u.id, u.name FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = ?', await sha256(token)).toArray()[0] || null;
+    const id = this.sql.exec('SELECT user_id FROM tokens WHERE hash = ?', await sha256(token)).toArray()[0]?.user_id;
+    return id ? this.account(id) : null;
+  }
+  account(id) {
+    const u = this.sql.exec('SELECT id, name, lang FROM users WHERE id = ?', id).toArray()[0];
+    return u && { ...u, lang: u.lang || LANGS[0] };
   }
 
   async issueToken(userId) {
@@ -115,7 +146,14 @@ export class Hub extends DurableObject {
     return json({ error: msg }, 400);
   }
 
+  // Saying no before reading an upload breaks the next request on the same connection, so the rest is read and dropped.
   async fetch(req) {
+    const res = await this.handle(req);
+    if (req.body && !req.bodyUsed) await req.body.pipeTo(new WritableStream()).catch(() => {});
+    return res;
+  }
+
+  async handle(req) {
     const url = new URL(req.url);
     const path = url.pathname;
     const m = req.method;
@@ -143,7 +181,13 @@ export class Hub extends DurableObject {
     }
     if (path === '/api/me') {
       if (m === 'POST') {
-        const name = cleanName((await req.json().catch(() => ({}))).name);
+        const body = await req.json().catch(() => ({}));
+        if (LANGS.includes(body.lang)) {
+          this.sql.exec('UPDATE users SET lang = ? WHERE id = ?', body.lang, me.id);
+          this.friendsChanged(me.id); // the laptop switches too when it's changed on the phone
+          return json(this.account(me.id));
+        }
+        const name = cleanName(body.name);
         if (!name) return json({ error: 'Type a name' }, 400);
         this.sql.exec('UPDATE users SET name = ? WHERE id = ?', name, me.id);
         me.name = name;
@@ -152,6 +196,21 @@ export class Hub extends DurableObject {
       return json(me);
     }
     if (path === '/api/friends' && m === 'GET') return json(this.friends(me));
+    const friendMatch = path.match(/^\/api\/friends\/([0-9a-f]+)$/);
+    if (friendMatch && m === 'POST') return this.askFriend(me, friendMatch[1], url.origin);
+    if (friendMatch && m === 'DELETE') { // stops being friends, takes back a request or says no to one
+      this.unlink(me.id, friendMatch[1]);
+      this.friendsChanged(me.id, friendMatch[1]);
+      return json({ ok: true });
+    }
+    if (path === '/api/people/link' && m === 'POST') {
+      if (me.id !== this.owner) return json({ error: 'Only the owner can do that' }, 403);
+      const { a, b, on } = await req.json().catch(() => ({}));
+      if (a === b || !this.isUser(a) || !this.isUser(b)) return json({ error: 'Those two can\'t be connected' }, 400);
+      if (on) this.link(a, b); else this.unlink(a, b);
+      this.friendsChanged(a, b);
+      return json({ ok: true });
+    }
     if (path === '/api/invites' && m === 'POST') {
       const code = inviteCode();
       this.sql.exec('INSERT INTO invites (code, by_user, expires) VALUES (?, ?, ?)', code, me.id, Date.now() + INVITE_MS);
@@ -174,7 +233,7 @@ export class Hub extends DurableObject {
       return json({ ok: true });
     }
     if (path === '/api/test-push' && m === 'POST') {
-      const sent = await this.pushTo(me.id, { title: 'Beam', body: 'Notifications work 🎉' }, url.origin);
+      const sent = await this.pushTo(me.id, { title: 'Beam', body: PUSH[me.lang].test }, url.origin);
       return json({ sent });
     }
     if (path === '/api/status' && m === 'GET') {
@@ -184,6 +243,8 @@ export class Hub extends DurableObject {
         devices: this.sql.exec('SELECT COUNT(*) AS n FROM tokens WHERE user_id = ?', me.id).one().n,
         laptopOnline: this.laptopOnline(me.id),
         friends: this.friends(me),
+        owner: me.id === this.owner,
+        people: this.people(me),
       });
     }
     if (path === '/api/send' && m === 'POST') return this.receive(req, url, me);
@@ -248,12 +309,41 @@ export class Hub extends DurableObject {
 
   // Only names: which devices a friend has, and whether they're on, is nobody else's business.
   friends(me) {
-    return this.sql.exec('SELECT id, name FROM users WHERE id != ? ORDER BY created', me.id).toArray();
+    return this.sql.exec('SELECT u.id, u.name FROM friends f JOIN users u ON u.id = f.b WHERE f.a = ? ORDER BY f.created, u.created', me.id).toArray();
   }
 
-  // Lets open laptops refresh their friends list when someone joins or renames ("presence" is what 3.x listens for).
-  friendsChanged() {
-    for (const ws of this.ctx.getWebSockets('laptop')) {
+  isUser(id) { return this.sql.exec('SELECT 1 FROM users WHERE id = ?', String(id)).toArray().length > 0; }
+
+  // Everyone else on Beam and where you stand with them: friend, received (they asked), sent (you asked) or none.
+  // The owner also gets who is friends with whom, for the friends manager.
+  people(me) {
+    const links = this.sql.exec('SELECT a, b FROM friends').toArray();
+    const asks = this.sql.exec('SELECT a, b FROM requests').toArray();
+    const has = (rows, a, b) => rows.some(r => r.a === a && r.b === b);
+    return this.sql.exec('SELECT id, name FROM users WHERE id != ? ORDER BY created', me.id).toArray().map(u => ({
+      ...u,
+      state: has(links, me.id, u.id) ? 'friend' : has(asks, u.id, me.id) ? 'received' : has(asks, me.id, u.id) ? 'sent' : 'none',
+      ...(me.id === this.owner ? { friends: links.filter(l => l.a === u.id).map(l => l.b) } : {}),
+    }));
+  }
+
+  // Asks someone to be friends; if they had already asked you, that's a yes.
+  async askFriend(me, id, origin) {
+    const state = this.people(me).find(p => p.id === id)?.state;
+    if (!state) return json({ error: 'That person isn\'t on Beam anymore' }, 404);
+    if (state === 'received') this.link(me.id, id);
+    if (state === 'none') this.sql.exec('INSERT INTO requests (a, b, created) VALUES (?, ?, ?)', me.id, id, Date.now());
+    if (state === 'received' || state === 'none') this.friendsChanged(me.id, id);
+    const say = PUSH[this.account(id).lang];
+    if (state === 'none') await this.pushTo(id, { title: say.ask(me.name), body: say.answer, tab: 'settings' }, origin);
+    return json({ state: state === 'received' || state === 'friend' ? 'friend' : 'sent' });
+  }
+
+  // Tells open laptops to refresh their list of people ("presence" is what 3.x listens for): these people's and the
+  // owner's, whose friends manager shows everyone; or everybody's when a name changes or someone joins.
+  friendsChanged(...ids) {
+    const tags = ids.length ? [...new Set([...ids, this.owner])].map(id => `laptop:${id}`) : ['laptop'];
+    for (const tag of tags) for (const ws of this.ctx.getWebSockets(tag)) {
       try { ws.send(JSON.stringify({ type: 'presence' })); } catch {}
     }
   }
@@ -261,14 +351,14 @@ export class Hub extends DurableObject {
   async claimPair(req) {
     if (this.tooManyFails()) return json({ error: 'Too many tries. Wait a few minutes.' }, 429);
     const { code } = await req.json().catch(() => ({}));
-    const pair = this.sql.exec('SELECT p.user_id, u.name FROM pairs p JOIN users u ON u.id = p.user_id WHERE p.code = ? AND p.expires > ?',
+    const pair = this.sql.exec('SELECT user_id FROM pairs WHERE code = ? AND expires > ?',
       String(code || '').replace(/\D/g, ''), Date.now()).toArray()[0];
     if (!pair) return this.fail('Wrong or expired code. Make a new one on the laptop.');
     this.sql.exec('DELETE FROM pairs WHERE code = ?', String(code).replace(/\D/g, ''));
-    return json({ token: await this.issueToken(pair.user_id), user: { id: pair.user_id, name: pair.name } });
+    return json({ token: await this.issueToken(pair.user_id), user: this.account(pair.user_id) });
   }
 
-  // Redeems an invite into a new account. The server's own TOKEN works too: it signs in as the owner,
+  // Redeems an invite into a new account, friends with whoever made the invite. The server's own TOKEN works too: it signs in as the owner,
   // which is how a fresh install of whoever runs the server gets set up.
   async join(req) {
     if (this.tooManyFails()) return json({ error: 'Too many tries. Wait a few minutes.' }, 429);
@@ -285,8 +375,9 @@ export class Hub extends DurableObject {
     this.sql.exec('DELETE FROM invites WHERE code = ?', code);
     const id = newId();
     this.sql.exec('INSERT INTO users (id, name, created) VALUES (?, ?, ?)', id, name, Date.now());
+    this.link(inv.by_user, id);
     this.friendsChanged();
-    return json({ token: await this.issueToken(id), user: { id, name } });
+    return json({ token: await this.issueToken(id), user: this.account(id) });
   }
 
   // Accepts raw bytes (X-Name / X-Kind headers), multipart forms (iOS Shortcuts, web app) or JSON {text}.
@@ -295,8 +386,8 @@ export class Hub extends DurableObject {
   async receive(req, url, me) {
     const asked = url.searchParams.get('to') === 'laptop' ? 'laptop' : 'phone';
     const toUser = url.searchParams.get('user') || me.id;
-    const target = toUser === me.id ? me : this.sql.exec('SELECT id, name FROM users WHERE id = ?', toUser).toArray()[0];
-    if (!target) return json({ error: 'That person isn\'t on Beam anymore' }, 404);
+    const target = toUser === me.id ? me : this.friends(me).find(f => f.id === toUser);
+    if (!target) return json({ error: 'You\'re not friends on Beam anymore' }, 404);
     const fromParam = url.searchParams.get('from');
     const from = DEVICES.includes(fromParam) ? fromParam : asked === 'phone' ? 'laptop' : 'phone';
     const to = target.id === me.id ? asked : ANY;
@@ -353,8 +444,9 @@ export class Hub extends DurableObject {
     if (to !== 'laptop') {
       const n = items.length;
       const first = items[0];
-      const body = n > 1 ? `${n} items` : first.kind === 'text' ? first.text.slice(0, 180) : first.name;
-      const title = target.id === me.id ? 'From your laptop' : `From ${me.name}`;
+      const say = PUSH[this.account(target.id).lang];
+      const body = n > 1 ? say.items(n) : first.kind === 'text' ? first.text.slice(0, 180) : first.name;
+      const title = target.id === me.id ? say.laptop : say.from(me.name);
       pushed = await this.pushTo(target.id, { title, body, id: first.id }, url.origin);
     }
     // Tell the sender whether anyone will actually notice, so it can warn instead of failing silently.

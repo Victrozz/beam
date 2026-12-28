@@ -15,7 +15,7 @@ const ICONS = {
 };
 for (const n of document.querySelectorAll('[data-icon]')) n.insertAdjacentHTML('afterbegin', ICONS[n.dataset.icon] || '');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const cleanError = (e) => String(e.message || e).replace(/^Error invoking remote method '[\w:-]+': (Error: )?/, '');
+const cleanError = (e) => tError(String(e.message || e).replace(/^Error invoking remote method '[\w:-]+': (Error: )?/, ''));
 
 const ORDER = ['welcome', 'invite', 'name', 'tour', 'phone', 'done'];
 const DOT_FOR = { welcome: 0, invite: 1, name: 1, tour: 2, phone: 3, done: 4 };
@@ -52,10 +52,12 @@ window.addEventListener('keydown', (e) => {
 
 const onEnter = {};
 let info = {};
-beam.setup.info().then((i) => {
-  info = i;
-  $('#hotkey').innerHTML = (i.hotkey || 'Ctrl+Alt+B').split('+').map((k) => `<kbd>${esc(k)}</kbd>`).join('');
-});
+const keysHtml = () => (info.hotkey || 'Ctrl+Alt+B').split('+').map((k) => `<kbd>${esc(k)}</kbd>`).join('');
+function useLanguage(l) {
+  setLang(l);
+  $('#hotkey').innerHTML = keysHtml();
+}
+beam.setup.info().then((i) => { info = i; useLanguage(i.lang); });
 
 // ---------- invite ----------
 function setCheck(el, kind, html) {
@@ -71,13 +73,13 @@ async function checkInvite() {
   invite = null;
   $('#inviteNext').disabled = true;
   if (!input) return setCheck($('#inviteCheck'), '', '');
-  setCheck($('#inviteCheck'), 'busy', 'Checking…');
+  setCheck($('#inviteCheck'), 'busy', t('Checking…'));
   try {
     const r = await beam.setup.check(input);
     if (seq !== checkSeq) return;
     invite = { input, ...r };
-    setCheck($('#inviteCheck'), 'ok', r.kind === 'invite' ? `Invited by <b>${esc(r.from)}</b>`
-      : r.kind === 'pair' ? 'Pairing code. This laptop joins your Beam account' : 'Server key. This laptop signs in as the owner');
+    setCheck($('#inviteCheck'), 'ok', r.kind === 'invite' ? t('Invited by <b>{name}</b>', { name: esc(r.from) })
+      : t(r.kind === 'pair' ? 'Pairing code. This laptop joins your Beam account' : 'Server key. This laptop signs in as the owner'));
     $('#inviteNext').disabled = false;
   } catch (e) {
     if (seq === checkSeq) setCheck($('#inviteCheck'), 'bad', esc(cleanError(e)));
@@ -100,9 +102,10 @@ $('#inviteNext').onclick = async () => {
   if (invite.kind === 'invite') return go('name');
   // Pairing codes and the server key sign in to an existing account: no name to ask for.
   $('#inviteNext').disabled = true;
-  setCheck($('#inviteCheck'), 'busy', 'Signing in…');
+  setCheck($('#inviteCheck'), 'busy', t('Signing in…'));
   try {
     me = await beam.setup.join(invite.input, '');
+    useLanguage(me.lang); // an account that exists already has a language
     go('tour');
   } catch (e) {
     setCheck($('#inviteCheck'), 'bad', esc(cleanError(e)));
@@ -121,7 +124,7 @@ $('#nameNext').onclick = async () => {
   const name = $('#nameInput').value.trim();
   if (!name) return;
   $('#nameNext').disabled = true;
-  setCheck($('#nameCheck'), 'busy', 'Setting you up…');
+  setCheck($('#nameCheck'), 'busy', t('Setting you up…'));
   try {
     me = await beam.setup.join(invite.input, name);
     setCheck($('#nameCheck'), '', '');
@@ -162,14 +165,14 @@ async function poll() {
     const st = $('#phoneStatus');
     if (s.subs > 0 && paired) {
       st.className = 'status ok';
-      st.innerHTML = ICONS.check + 'Phone connected, notifications on';
+      st.innerHTML = ICONS.check + t('Phone connected, notifications on');
       $('#phoneNext').hidden = false;
       $('#skipPhone').hidden = true;
       return;
     }
     if (paired) {
       st.className = 'status ok';
-      st.innerHTML = ICONS.check + 'Phone connected. Now turn on notifications in its Settings tab';
+      st.innerHTML = ICONS.check + t('Phone connected. Now turn on notifications on the phone');
       $('#phoneNext').hidden = false;
       $('#skipPhone').hidden = true;
     }
@@ -189,7 +192,7 @@ $('#phoneNext').onclick = leavePhone;
 // ---------- done ----------
 onEnter.done = () => {
   trail.length = 0;
-  $('#doneTitle').textContent = me?.name ? `You're all set, ${me.name}` : 'You\'re all set';
-  $('#doneLead').innerHTML = `Press ${(info.hotkey || 'Ctrl+Alt+B').split('+').map((k) => `<kbd>${esc(k)}</kbd>`).join('')} any time, or click Beam by the clock.`;
+  $('#doneTitle').textContent = me?.name ? t('You\'re all set, {name}', { name: me.name }) : t('You\'re all set');
+  $('#doneLead').innerHTML = t('Press {keys} any time, or click Beam by the clock.', { keys: keysHtml() });
 };
 $('#finish').onclick = () => beam.setup.finish();

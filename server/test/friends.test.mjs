@@ -111,9 +111,66 @@ check('the phone is signed in as Diego', phone.data.me.id === diego.id);
 check('device count went up', phone.data.devices === before + 1, `${before} -> ${phone.data.devices}`);
 check('pair code is single use', (await call('/api/pair/claim', { method: 'POST', body: { code: pc.data.code } })).status === 400);
 
+// Language
+check('accounts start in Spanish', me.data.me.lang === 'es' && joined.data.user.lang === 'es' && claim.data.user.lang === 'es');
+check('switching it returns the account', (await call('/api/me', { token: DIEGO, method: 'POST', body: { lang: 'en' } })).data.lang === 'en');
+check('it\'s the account\'s, so the phone has it too, with the name as it was', await (async () => { const m = (await call('/api/status', { token: claim.data.token })).data.me; return m.lang === 'en' && m.name === 'Diego'; })());
+check('and nobody else\'s', (await call('/api/status', { token: OWNER })).data.me.lang === 'es');
+check('a language it doesn\'t speak changes nothing', (await call('/api/me', { token: DIEGO, method: 'POST', body: { lang: 'fr' } })).status === 400 && (await call('/api/me', { token: DIEGO })).data.lang === 'en');
+
 // Renaming
 await call('/api/me', { token: DIEGO, method: 'POST', body: { name: 'Diego G' } });
 check('rename shows up for friends', (await call('/api/friends', { token: OWNER })).data.some((f) => f.id === diego.id && f.name === 'Diego G'));
+
+// Friends come in pairs: someone Diego invites is Diego's friend, not the owner's
+const send = (token, to, body) => call(`/api/send?user=${to}&from=laptop`, { token, method: 'POST', body, headers: { 'x-kind': 'text' } });
+const names = async (token) => (await call('/api/friends', { token })).data.map((f) => f.name).sort().join();
+const dInv = (await call('/api/invites', { token: DIEGO, method: 'POST' })).data;
+const eve = (await call('/api/join', { method: 'POST', body: { code: dInv.code, name: 'Eve' } })).data;
+check('Eve only sees Diego', await names(eve.token) === 'Diego G', await names(eve.token));
+check('Diego sees both', await names(DIEGO) === `Eve,${owner.name}`.split(',').sort().join(), await names(DIEGO));
+check('the owner doesn\'t see Eve', !(await call('/api/friends', { token: OWNER })).data.some((f) => f.id === eve.user.id));
+check('and neither can send to the other', (await send(OWNER, eve.user.id, 'x')).status === 404 && (await send(eve.token, owner.id, 'x')).status === 404);
+check('Diego can send to Eve', (await send(DIEGO, eve.user.id, 'x')).status === 200);
+
+// Requests
+const ask = (token, id) => call(`/api/friends/${id}`, { token, method: 'POST' });
+const drop = (token, id) => call(`/api/friends/${id}`, { token, method: 'DELETE' });
+const stands = async (token, id) => (await call('/api/status', { token })).data.people.find((p) => p.id === id)?.state;
+check('Eve sees the owner\'s name, not as a friend', await stands(eve.token, owner.id) === 'none');
+check('Eve asks', (await ask(eve.token, owner.id)).data.state === 'sent');
+check('it waits for the owner', await stands(eve.token, owner.id) === 'sent' && await stands(OWNER, eve.user.id) === 'received');
+check('asking isn\'t being friends: nothing can be sent yet', (await send(eve.token, owner.id, 'x')).status === 404 && (await send(OWNER, eve.user.id, 'x')).status === 404);
+check('asking twice changes nothing', (await ask(eve.token, owner.id)).data.state === 'sent' && await stands(OWNER, eve.user.id) === 'received');
+await drop(OWNER, eve.user.id);
+check('the owner says no', await stands(eve.token, owner.id) === 'none' && await stands(OWNER, eve.user.id) === 'none');
+await ask(eve.token, owner.id);
+await drop(eve.token, owner.id);
+check('Eve can take it back', await stands(OWNER, eve.user.id) === 'none');
+await ask(eve.token, owner.id);
+check('the owner accepts', (await ask(OWNER, eve.user.id)).data.state === 'friend' && await stands(eve.token, owner.id) === 'friend');
+check('now it works both ways', (await send(OWNER, eve.user.id, 'hi')).status === 200 && (await send(eve.token, owner.id, 'hi')).status === 200);
+check('asking a friend changes nothing', (await ask(eve.token, owner.id)).data.state === 'friend');
+check('you can\'t ask yourself or nobody', (await ask(eve.token, eve.user.id)).status === 404 && (await ask(eve.token, 'ffff')).status === 404);
+
+// Removing
+await drop(eve.token, owner.id);
+check('removed for both', await stands(eve.token, owner.id) === 'none' && await stands(OWNER, eve.user.id) === 'none');
+check('neither can send anymore', (await send(OWNER, eve.user.id, 'x')).status === 404 && (await send(eve.token, owner.id, 'x')).status === 404);
+check('Diego and Eve are still friends', (await send(DIEGO, eve.user.id, 'x')).status === 200);
+
+// The owner's friends manager
+const linkPeople = (token, a, b, on) => call('/api/people/link', { token, method: 'POST', body: { a, b, on } });
+const people = (await call('/api/status', { token: OWNER })).data.people;
+check('the owner sees everyone and who they\'re friends with', people?.find((p) => p.id === eve.user.id)?.friends.join() === diego.id, JSON.stringify(people));
+check('nobody else sees who is friends with whom', (await call('/api/status', { token: DIEGO })).data.people.every((p) => Object.keys(p).sort().join() === 'id,name,state'));
+check('nor can they connect people', (await linkPeople(DIEGO, eve.user.id, owner.id, true)).status === 403);
+await linkPeople(OWNER, eve.user.id, diego.id, false);
+check('the owner can disconnect two people', await names(eve.token) === '' && (await send(DIEGO, eve.user.id, 'x')).status === 404);
+await linkPeople(OWNER, eve.user.id, diego.id, true);
+check('a request between them is settled too', await (async () => { await ask(eve.token, owner.id); await linkPeople(OWNER, eve.user.id, owner.id, true); const s = await stands(eve.token, owner.id); await linkPeople(OWNER, eve.user.id, owner.id, false); return s; })() === 'friend');
+check('and connect them again', await names(eve.token) === 'Diego G' && (await send(DIEGO, eve.user.id, 'x')).status === 200);
+check('not with someone who doesn\'t exist, nor with themselves', (await linkPeople(OWNER, eve.user.id, 'ffff', true)).status === 400 && (await linkPeople(OWNER, eve.user.id, eve.user.id, true)).status === 400);
 
 // WebSocket ping
 const ws = new WebSocket(BASE.replace(/^http/, 'ws') + '/api/ws?t=' + DIEGO);

@@ -24,7 +24,7 @@
       <p class="lead">Send photos, files, text and links between your laptop, your phone and your friends. Drop it in, and it's there.</p>
       <ul class="points">
         <li><span class="pi" data-icon="laptop"></span><div><b>Laptop ↔ phone</b><span>Screenshots to your phone, photos to your laptop, in one drop.</span></div></li>
-        <li><span class="pi" data-icon="users"></span><div><b>To friends</b><span>Everyone on Beam shows up as a friend. What you send reaches their laptop and phone.</span></div></li>
+        <li><span class="pi" data-icon="users"></span><div><b>To friends</b><span>Whoever invited you is already there, and you can add others on Beam. What you send reaches their laptop and phone.</span></div></li>
         <li><span class="pi" data-icon="lock"></span><div><b>Nothing to sign up for</b><span>No email, no password. Things are deleted from the server after 24 hours.</span></div></li>
       </ul>
       <div class="foot"><span class="fine">Takes about 2 minutes</span><button class="btn primary" data-next>Let's go</button></div>
@@ -75,9 +75,9 @@
         <div class="qr-wrap"><div class="qr" id="qr"></div><div class="fine" id="qrHost"></div></div>
         <ol class="mini">
           <li><b>Scan this</b> with your phone's camera and open the link.</li>
-          <li><b>iPhone:</b> tap <b>Share</b> → <b>Add to Home Screen</b>, then open Beam from your Home Screen.<br><b>Android:</b> tap <b>⋮</b> → <b>Install app</b> (or Add to Home screen).</li>
+          <li><b>iPhone:</b> it has to be in <b>Safari</b>. If it opens in Chrome, the page gives you the link to copy. Then add Beam to your Home Screen, as it shows you, and open it from there.</li>
           <li>Type this code: <span class="digits" id="code">--- ---</span></li>
-          <li>In Beam on the phone, go to <b>Settings</b> → <b>Turn on</b> notifications.</li>
+          <li>Tap <b>Turn on notifications</b> when the phone asks. Without them you won't know when something arrives.</li>
         </ol>
       </div>
       <div class="status" id="phoneStatus"><span class="spin"></span>Waiting for your phone…</div>
@@ -99,6 +99,7 @@
       <div class="foot"><span></span><button class="btn primary" id="finish">Open Beam</button></div>
     </section>
   </div>
+  <script src="i18n.js"></script>
   <script src="setup.js"></script>
 </body>
 </html>

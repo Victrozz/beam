@@ -43,7 +43,7 @@ const state = {
   items: [],
   blobs: new Map(), // id -> { blob, url } so Save opens the share sheet instantly (iOS needs the tap)
   highlight: new URLSearchParams(location.search).get('item'),
-  tab: new URLSearchParams(location.search).get('item') ? 'inbox' : 'send',
+  tab: new URLSearchParams(location.search).get('item') ? 'inbox' : new URLSearchParams(location.search).get('tab') === 'settings' ? 'settings' : 'send',
   filter: 'all',
   lastSeen: Number(load('beam.lastSeen') || 0),
   skipInstall: false,
@@ -52,6 +52,7 @@ const state = {
   target: (load('beam.target') || 'self:laptop').replace(/^(?!self:)(.+):.*$/, '$1'), // "self:laptop" or a friend's id (it used to be "<id>:laptop")
 };
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const notSafari = isIOS && /CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|DuckDuckGo|Instagram|FBAN|FBAV/.test(navigator.userAgent); // iPhone browsers that aren't Safari
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
 function load(k) { try { return localStorage.getItem(k); } catch { return null; } }
@@ -59,11 +60,11 @@ function store(k, v) { try { v == null ? localStorage.removeItem(k) : localStora
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function toast(msg) {
-  const t = $('#toast');
-  t.textContent = msg;
-  t.classList.add('show');
+  const box = $('#toast');
+  box.textContent = tError(msg);
+  box.classList.add('show');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove('show'), 2400);
+  toast.timer = setTimeout(() => box.classList.remove('show'), 2400);
 }
 
 async function api(path, opts = {}) {
@@ -73,20 +74,49 @@ async function api(path, opts = {}) {
   return res;
 }
 
+// ---------- language ----------
+// It's the account's, so the laptop and the phone match; until there's an account, what the laptop's QR code says.
+function useLanguage(l) {
+  setLang(l);
+  store('beam.lang', lang);
+  paintIcons();
+  for (const b of document.querySelectorAll('#langSeg button')) b.classList.toggle('on', b.dataset.lang === lang);
+  if (state.status) renderStatus();
+  if (state.token) { setupNotifications(); render(); }
+}
+
 // ---------- routing ----------
-function showScreen(id) { for (const s of ['install', 'pair', 'main']) $('#' + s).hidden = s !== id; }
+const SCREENS = ['install', 'pair', 'notify', 'addapp', 'main'];
+function showScreen(id) { for (const s of SCREENS) $('#' + s).hidden = s !== id; }
 
 // The laptop's setup shows a QR code that opens Beam with the pairing code filled in.
 const pairParam = new URLSearchParams(location.search).get('pair');
+const langParam = new URLSearchParams(location.search).get('lang');
 if (pairParam) { $('#code').value = pairParam.replace(/\D/g, '').slice(0, 6); history.replaceState(null, '', '/'); }
 
+const canNotify = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const putOff = (what) => Date.now() - Number(load(`beam.later.${what}`) || 0) < 7 * 24 * 3600 * 1000; // "Not now" lasts a week
+const later = (what) => { store(`beam.later.${what}`, String(Date.now())); route(); };
+let installPrompt = null; // Chrome on Android hands over its "add to Home screen" dialog
+
 function route() {
-  if (isIOS && !standalone && !state.skipInstall && !state.token) return showScreen('install');
+  if (isIOS && !standalone && !state.skipInstall && !state.token) {
+    $('#notSafari').hidden = !notSafari;
+    $('#inSafari').hidden = notSafari;
+    $('#skipInstall').textContent = t(notSafari ? 'Continue here instead, without notifications' : 'Continue in Safari instead');
+    return showScreen('install');
+  }
   if (!state.token) return showScreen('pair');
+  refreshStatus();
+  if (canNotify && Notification.permission === 'default' && !putOff('notify')) return showScreen('notify');
+  if (/Android/.test(navigator.userAgent) && !standalone && !putOff('app')) {
+    $('#addNow').hidden = !installPrompt;
+    $('#addHow').hidden = !!installPrompt;
+    return showScreen('addapp');
+  }
   showScreen('main');
   setTab(state.tab);
   refresh();
-  refreshStatus();
   setupNotifications();
 }
 
@@ -110,6 +140,7 @@ async function pair() {
     state.token = data.token;
     store('beam.token', data.token);
     toast('Paired ✓');
+    useLanguage(data.user.lang);
     route();
   } catch (e) {
     toast(e.message);
@@ -144,17 +175,17 @@ function setupNotifications() {
   const sub = $('#notifSub');
   const btn = $('#notifBtn');
   btn.hidden = true;
-  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) {
-    sub.textContent = isIOS && !standalone ? 'Open Beam from your Home Screen to enable' : 'Not supported in this browser';
+  if (!canNotify) {
+    sub.textContent = t(isIOS && !standalone ? 'Open Beam from your Home Screen to enable' : 'Not supported in this browser');
     return;
   }
   if (Notification.permission === 'granted') {
-    sub.textContent = 'On';
-    subscribe().catch(() => { sub.textContent = 'On, but registration failed. Reopen the app'; });
+    sub.textContent = t('On');
+    subscribe().catch(() => { sub.textContent = t('On, but registration failed. Reopen the app'); });
   } else if (Notification.permission === 'denied') {
-    sub.textContent = 'Blocked. Turn on in iPhone Settings → Notifications → Beam';
+    sub.textContent = t(isIOS ? 'Blocked. Turn on in iPhone Settings → Notifications → Beam' : 'Blocked. Allow them in your browser\'s settings for this site');
   } else {
-    sub.textContent = 'Off';
+    sub.textContent = t('Off');
     btn.hidden = false;
   }
 }
@@ -177,21 +208,60 @@ async function refreshStatus() {
   } catch {
     state.status = null;
   }
+  if (state.status && state.status.me.lang !== lang) useLanguage(state.status.me.lang); // switched on the laptop
+  renderStatus();
+}
+
+function renderStatus() {
   const online = state.status?.laptopOnline;
-  $('#laptopSub').textContent = !state.status ? 'Can\'t reach the server' : online ? 'Online, receives instantly' : 'Offline. Things wait up to 24 h until it\'s back';
+  $('#laptopSub').textContent = t(!state.status ? 'Can\'t reach the server' : online ? 'Online, receives instantly' : 'Offline. Things wait up to 24 h until it\'s back');
   if (state.status) {
-    $('#meName').textContent = `Signed in as ${state.status.me.name}`;
-    const names = state.status.friends.map((f) => f.name);
-    $('#friendsSub').textContent = names.length ? `Friends on Beam: ${names.join(', ')}` : 'No friends yet. Invite someone from Beam on your laptop';
+    $('#meName').textContent = t('Signed in as {name}', { name: state.status.me.name });
+    renderPeople();
     if (state.items.length) render(); // names in the feed depend on who "me" is
   }
   renderTargets();
 }
 
+// ---------- friends ----------
+// Everyone on Beam: requests to answer first, then friends, then the rest.
+const STANDING = {
+  received: { sub: 'Wants to be friends', acts: [['yes', 'Accept', 'primary'], ['no', 'No', 'ghost']] },
+  friend: { sub: '', acts: [['remove', 'Remove', 'ghost']] },
+  sent: { sub: 'Request sent', acts: [['no', 'Cancel', 'ghost']] },
+  none: { sub: 'Not friends yet', acts: [['yes', 'Add', '']] },
+};
+function renderPeople() {
+  const people = state.status.people;
+  const asking = people.filter((p) => p.state === 'received').length;
+  $('#askBadge').hidden = !asking;
+  $('#askBadge').textContent = asking;
+  const order = Object.keys(STANDING);
+  $('#people').innerHTML = [...people].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)).map((p) => {
+    const { sub, acts } = STANDING[p.state];
+    return `<div class="row" data-id="${esc(p.id)}"><div class="row-main"><div>${esc(p.name)}</div>${sub ? `<div class="row-sub">${t(sub)}</div>` : ''}</div>
+      ${acts.map(([act, label, cls]) => `<button class="btn small ${cls}" data-friend="${act}">${t(label)}</button>`).join('')}</div>`;
+  }).join('') || `<div class="row"><div class="row-main"><div class="row-sub">${t('Nobody else yet. Invite someone from Beam on your laptop')}</div></div></div>`;
+}
+async function answerFriend(btn) {
+  const act = btn.dataset.friend;
+  const p = state.status.people.find((x) => x.id === btn.closest('[data-id]').dataset.id);
+  if (act === 'remove' && !confirm(t('Remove {name}? You won\'t be able to send each other things.', { name: p.name }))) return;
+  btn.disabled = true;
+  try {
+    await api(`/api/friends/${p.id}`, { method: act === 'yes' ? 'POST' : 'DELETE' });
+    if (act === 'yes') toast(t(p.state === 'received' ? 'You and {name} are friends now' : 'Request sent to {name}', { name: p.name }));
+    await refreshStatus();
+  } catch (e) {
+    toast(e.message);
+    btn.disabled = false;
+  }
+}
+
 // ---------- who to send to ----------
 function targets() {
   return [
-    { key: 'self:laptop', user: null, label: 'My laptop', online: state.status?.laptopOnline },
+    { key: 'self:laptop', user: null, label: t('My laptop'), online: state.status?.laptopOnline },
     ...(state.status?.friends || []).map((f) => ({ key: f.id, user: f, label: f.name })), // reaches all their devices
   ];
 }
@@ -205,23 +275,23 @@ function renderTargets() {
   const cur = currentTarget();
   const box = $('#targets');
   box.hidden = list.length < 2;
-  box.innerHTML = list.map((t) => `<button class="target${t.key === cur.key ? ' on' : ''}" data-key="${esc(t.key)}">
-    <span data-icon="${t.user ? 'user' : 'laptop'}"></span><span>${esc(t.label)}</span>${t.user ? '' : `<i class="${t.online ? 'on' : ''}"></i>`}</button>`).join('');
+  box.innerHTML = list.map((x) => `<button class="target${x.key === cur.key ? ' on' : ''}" data-key="${esc(x.key)}">
+    <span data-icon="${x.user ? 'user' : 'laptop'}"></span><span>${esc(x.label)}</span>${x.user ? '' : `<i class="${x.online ? 'on' : ''}"></i>`}</button>`).join('');
   paintIcons(box);
-  $('#heroTitle').textContent = cur.user ? `Send to ${cur.label}` : 'Send to laptop';
+  $('#heroTitle').textContent = cur.user ? t('Send to {to}', { to: cur.label }) : t('Send to laptop');
   const pill = $('#laptopPill');
   pill.hidden = !!(state.status && cur.user); // it says how your own laptop is; a friend's devices are theirs
   pill.className = 'pill ' + (state.status ? (cur.online ? 'on' : 'off') : '');
-  pill.lastElementChild.textContent = !state.status ? 'No connection' : `Laptop ${cur.online ? 'online' : 'offline'}`;
+  pill.lastElementChild.textContent = t(!state.status ? 'No connection' : cur.online ? 'Laptop online' : 'Laptop offline');
 }
 
 // ---------- feed ----------
 const ago = (ts) => {
   const s = Math.round((Date.now() - ts) / 1000);
-  if (s < 45) return 'just now';
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return new Date(ts).toLocaleDateString();
+  if (s < 45) return t('just now');
+  if (s < 3600) return t('{n} min ago', { n: Math.round(s / 60) });
+  if (s < 86400) return t('{n} h ago', { n: Math.round(s / 3600) });
+  return new Date(ts).toLocaleDateString(lang);
 };
 const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 
@@ -271,8 +341,8 @@ function render() {
   const items = state.items.filter((i) => state.filter === 'all' || (state.filter === 'in') === i.incoming);
   const feed = $('#feed');
   if (!items.length) {
-    feed.innerHTML = `<div class="empty"><div class="empty-ico" data-icon="inbox"></div><b>${state.filter === 'out' ? 'Nothing sent yet' : 'Nothing here yet'}</b>
-      ${state.filter === 'out' ? 'Things you send from this phone show up here.' : 'Press Ctrl+Alt+B on your laptop and drop a file.'}</div>`;
+    feed.innerHTML = `<div class="empty"><div class="empty-ico" data-icon="inbox"></div><b>${t(state.filter === 'out' ? 'Nothing sent yet' : 'Nothing here yet')}</b>
+      ${t(state.filter === 'out' ? 'Things you send from this phone show up here.' : 'Press Ctrl+Alt+B on your laptop and drop a file.')}</div>`;
     paintIcons(feed);
     return;
   }
@@ -299,7 +369,7 @@ function render() {
 function dayLabel(ts) {
   const d = new Date(ts), now = new Date();
   const diff = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 86400000);
-  return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'long' });
+  return diff === 0 ? t('Today') : diff === 1 ? t('Yesterday') : d.toLocaleDateString(lang, { weekday: 'long' });
 }
 
 function itemHtml(item) {
@@ -307,20 +377,20 @@ function itemHtml(item) {
   const b = state.blobs.get(item.id);
   const mine = (u) => u === state.status?.me.id;
   const dir = incoming
-    ? `<span class="dir" data-icon="arrowDown">${mine(item.from_user) ? 'From laptop' : `From ${esc(item.from_name)}`}</span>`
-    : `<span class="dir out" data-icon="arrowUp">${mine(item.to_user) ? 'Sent' : `To ${esc(item.to_name)}`}</span>`;
+    ? `<span class="dir" data-icon="arrowDown">${mine(item.from_user) ? t('From laptop') : t('From {name}', { name: esc(item.from_name) })}</span>`
+    : `<span class="dir out" data-icon="arrowUp">${mine(item.to_user) ? t('Sent') : t('To {name}', { name: esc(item.to_name) })}</span>`;
   const status = incoming ? ''
-    : item.delivered ? `<span class="status ok">${mine(item.to_user) ? 'On laptop' : 'Delivered'} ✓</span>`
-      : `<span class="status wait">Waiting${mine(item.to_user) ? ' for laptop' : ''}</span>`;
+    : item.delivered ? `<span class="status ok">${t(mine(item.to_user) ? 'On laptop' : 'Delivered')} ✓</span>`
+      : `<span class="status wait">${t(mine(item.to_user) ? 'Waiting for laptop' : 'Waiting')}</span>`;
   const meta = `<div class="meta">${dir}<span>${ago(item.created)}</span>${status}</div>`;
-  const del = `<button class="icon-btn" data-act="delete" data-icon="trash" aria-label="Delete"></button>`;
+  const del = `<button class="icon-btn" data-act="delete" data-icon="trash" aria-label="${t('Delete')}"></button>`;
   let body = '';
   let thumb = '';
   if (item.kind === 'text') {
     const isUrl = /^https?:\/\/\S+$/.test(item.text.trim());
     body = `<p class="text">${esc(item.text)}</p><div class="actions">
-      <button class="btn" data-act="copy"><span data-icon="copy"></span>Copy</button>
-      ${isUrl ? '<button class="btn" data-act="open"><span data-icon="external"></span>Open</button>' : ''}${del}</div>`;
+      <button class="btn" data-act="copy"><span data-icon="copy"></span>${t('Copy')}</button>
+      ${isUrl ? `<button class="btn" data-act="open"><span data-icon="external"></span>${t('Open')}</button>` : ''}${del}</div>`;
   } else {
     if (b && item.mime.startsWith('image/')) thumb = `<img class="thumb" data-act="view" src="${b.url}" alt="${esc(item.name)}">`;
     const ext = esc((item.name.includes('.') ? item.name.split('.').pop() : 'file').slice(0, 4));
@@ -329,7 +399,7 @@ function itemHtml(item) {
       : `<div class="file"><div class="ext">${ext}</div><div><div class="fname">${esc(item.name)}</div><div class="fsize">${fmtSize(item.size)}</div></div></div>`;
     body = `${info}
       <div class="actions">${incoming || b ? `<button class="btn ${incoming ? 'primary' : ''}" data-act="save" ${b ? '' : 'disabled'}>
-      <span data-icon="download"></span>${b ? 'Save / Share' : 'Loading…'}</button>` : ''}${del}</div>`;
+      <span data-icon="download"></span>${t(b ? 'Save / Share' : 'Loading…')}</button>` : ''}${del}</div>`;
   }
   return `<article class="item${item.id === state.highlight ? ' highlight' : ''}" data-id="${item.id}">${thumb}<div class="body">${meta}${body}</div></article>`;
 }
@@ -371,7 +441,7 @@ let uploadSeq = 0;
 function uploadRow(name) {
   const id = 'u' + ++uploadSeq;
   $('#uploads').insertAdjacentHTML('afterbegin', `<div class="upload" id="${id}"><div class="u-main"><div class="u-name">${esc(name)}</div>
-    <div class="u-sub">Sending…</div><div class="bar"><i></i></div></div><div class="u-state"><div class="spinner"></div></div></div>`);
+    <div class="u-sub">${t('Sending…')}</div><div class="bar"><i></i></div></div><div class="u-state"><div class="spinner"></div></div></div>`);
   const row = $('#' + id);
   return {
     progress(p) { row.querySelector('.bar i').style.width = `${Math.round(p * 100)}%`; },
@@ -384,7 +454,7 @@ function uploadRow(name) {
     },
     fail(msg, retry) {
       row.classList.add('fail');
-      row.querySelector('.u-sub').textContent = msg + ' · tap to retry';
+      row.querySelector('.u-sub').textContent = t('{why} · tap to retry', { why: tError(msg) });
       row.querySelector('.u-state').innerHTML = ICONS.alert;
       row.onclick = () => { row.remove(); retry(); };
     },
@@ -412,8 +482,8 @@ function post(target, body, headers, onProgress) {
 }
 
 function deliveredNote(target, data) {
-  if (!target.user) return data.laptopOnline ? 'Sent to laptop' : 'Saved. Laptop is offline, it\'ll get it later';
-  return data.reached ? `Sent to ${target.label}` : `Saved. ${target.label} will get it next time they open Beam`;
+  if (!target.user) return t(data.laptopOnline ? 'Sent to laptop' : 'Saved. Laptop is offline, it\'ll get it later');
+  return t(data.reached ? 'Sent to {to}' : 'Saved. {to} will get it next time they open Beam', { to: target.label });
 }
 
 async function sendFile(f, target = currentTarget()) {
@@ -452,6 +522,30 @@ $('#skipInstall').onclick = () => { state.skipInstall = true; route(); };
 $('#pairBtn').onclick = pair;
 $('#code').addEventListener('input', (e) => { if (e.target.value.replace(/\D/g, '').length === 6) pair(); });
 $('#notifBtn').onclick = enableNotifications;
+$('#copyForSafari').onclick = () => {
+  const link = `${location.origin}/${pairParam ? `?pair=${encodeURIComponent(pairParam)}&lang=${lang}` : ''}`;
+  navigator.clipboard.writeText(link).then(() => toast('Link copied ✓'), () => toast('Couldn\'t copy'));
+};
+$('#notifyOn').onclick = async () => { await enableNotifications(); if (Notification.permission === 'default') later('notify'); else route(); };
+$('#notifyLater').onclick = () => later('notify');
+$('#addNow').onclick = async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; later('app'); };
+$('#addLater').onclick = () => later('app');
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  if (!$('#addapp').hidden) route(); // it can arrive after the screen is up
+});
+$('#langSeg').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-lang]');
+  if (!b || b.classList.contains('on')) return;
+  try {
+    const me = await (await api('/api/me', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lang: b.dataset.lang }) })).json();
+    if (state.status) state.status.me = me;
+    useLanguage(me.lang);
+  } catch (err) {
+    toast(err.message);
+  }
+});
 $('#targets').addEventListener('click', (e) => {
   const b = e.target.closest('[data-key]');
   if (!b) return;
@@ -514,6 +608,8 @@ $('#feed').addEventListener('click', (e) => {
   else if (act === 'open') window.open(item.text.trim(), '_blank');
 });
 
+$('#people').addEventListener('click', (e) => { const b = e.target.closest('[data-friend]'); if (b) answerFriend(b); });
+
 $('#viewerClose').onclick = () => { $('#viewer').hidden = true; state.viewing = null; };
 $('#viewerSave').onclick = () => state.viewing && save(state.viewing);
 
@@ -531,7 +627,7 @@ $('#copyLinkBtn').onclick = () => {
   const link = `${location.origin}/api/send?to=laptop&t=${encodeURIComponent(state.token)}`;
   navigator.clipboard.writeText(link).then(() => toast('Link copied ✓'), () => toast('Couldn\'t copy'));
 };
-$('#unpairBtn').onclick = () => { if (confirm('Unpair this phone? You\'ll need a new code from the laptop.')) unpair(); };
+$('#unpairBtn').onclick = () => { if (confirm(t('Unpair this phone? You\'ll need a new code from the laptop.'))) unpair(); };
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); refreshStatus(); } });
 setInterval(refresh, 8000);
@@ -540,9 +636,11 @@ setInterval(refreshStatus, 20000);
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js');
   navigator.serviceWorker.addEventListener('message', (e) => {
-    if (e.data?.type === 'open') { state.highlight = e.data.id; setTab('inbox'); }
+    if (e.data?.type === 'open' && e.data.tab) { setTab(e.data.tab); refreshStatus(); }
+    else if (e.data?.type === 'open') { state.highlight = e.data.id; setTab('inbox'); }
     refresh();
   });
 }
 
+useLanguage(langParam || load('beam.lang') || 'es');
 route();

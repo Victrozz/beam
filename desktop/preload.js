@@ -17,7 +17,9 @@ contextBridge.exposeInMainWorld('beam', {
   pair: () => ipcRenderer.invoke('pair'),
   setTarget: (key) => ipcRenderer.invoke('set-target', key),
   invite: () => ipcRenderer.invoke('invite'),
-  rename: (name) => ipcRenderer.invoke('rename', name),
+  friend: (id, on) => ipcRenderer.invoke('friend', id, on),
+  linkPeople: (a, b, on) => ipcRenderer.invoke('link-people', a, b, on),
+  setMe: (patch) => ipcRenderer.invoke('set-me', patch),
   copyText: (text) => ipcRenderer.invoke('copy-text', text),
   setup: {
     info: () => ipcRenderer.invoke('setup:info'),

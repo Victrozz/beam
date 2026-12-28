@@ -54,18 +54,24 @@
         <div class="sec">
           <div class="sec-title">You &amp; friends</div>
           <div class="srow">
-            <div class="srow-text"><div class="t">Your name</div><div class="s">What friends see when you send them something</div></div>
+            <div class="srow-text"><div class="t">Your name</div><div class="s">What everyone on Beam sees</div></div>
             <input class="name-input" id="nameInput" maxlength="40" spellcheck="false">
           </div>
           <div id="friendRows"></div>
           <div class="srow">
-            <div class="srow-text"><div class="t">Invite a friend</div><div class="s">They get a link that sets everything up</div></div>
+            <div class="srow-text"><div class="t">Invite a friend</div><div class="s">For someone who doesn't have Beam yet</div></div>
             <button class="pbtn" id="inviteBtn">Get link</button>
           </div>
           <div class="invite-box" id="inviteBox" hidden>
             <div class="invite-url" id="inviteUrl"></div>
             <div class="s">Copied. Send it to them; it works once, for 14 days.</div>
           </div>
+        </div>
+
+        <div class="sec" id="peopleSec" hidden>
+          <div class="sec-title">Friends manager</div>
+          <div class="s">Who is friends with whom. Click a name to connect or disconnect them, no request needed. Only you can do this.</div>
+          <div id="peopleRows"></div>
         </div>
 
         <div class="sec">
@@ -98,6 +104,10 @@
 
         <div class="sec">
           <div class="sec-title">Behaviour</div>
+          <div class="srow">
+            <div class="srow-text"><div class="t">Language</div><div class="s">On this laptop and your phone</div></div>
+            <div class="seg" id="langSeg"><button data-lang="es">Español</button><button data-lang="en">English</button></div>
+          </div>
           <label class="srow toggle-row">
             <div class="srow-text"><div class="t">Start with Windows</div></div>
             <input type="checkbox" class="toggle" data-key="startup">
@@ -141,6 +151,7 @@
 
     <div class="toast" id="toast"></div>
   </div>
+  <script src="i18n.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

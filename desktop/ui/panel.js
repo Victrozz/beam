@@ -33,10 +33,10 @@ const fileUrl = (p) => 'file:///' + encodeURI(p.replace(/\\/g, '/')).replace(/#/
 const fmtSize = (n) => !n ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 const ago = (ts) => {
   const s = Math.round((Date.now() - ts) / 1000);
-  if (s < 45) return 'now';
+  if (s < 45) return t('now');
   if (s < 3600) return `${Math.round(s / 60)} min`;
   if (s < 86400) return `${Math.round(s / 3600)} h`;
-  return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return new Date(ts).toLocaleDateString(lang, { day: 'numeric', month: 'short' });
 };
 const isUrl = (t) => /^https?:\/\/\S+$/.test((t || '').trim());
 
@@ -51,22 +51,22 @@ let dropResetTimer = null;
 let batch = null;
 let hovered = false;
 
-const target = () => S?.targets.find((t) => t.key === S.target) || { short: 'your phone', label: 'My phone' };
+const target = () => S?.targets.find((t) => t.key === S.target) || { short: t('your phone'), label: t('My phone') };
 
 function toast(msg) {
-  const t = $('#toast');
-  t.textContent = msg;
-  t.classList.add('show');
+  const box = $('#toast');
+  box.textContent = msg;
+  box.classList.add('show');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove('show'), 2000);
+  toast.timer = setTimeout(() => box.classList.remove('show'), 2000);
 }
 
 // ---------- drop zone ----------
 function idleText() {
   const compact = card.classList.contains('compact');
-  $('#dropTitle').textContent = 'Drop to send';
-  const to = esc(target().short);
-  $('#dropSub').innerHTML = compact ? `to ${to}` : `to ${to} · <kbd>Ctrl</kbd><kbd>V</kbd> to paste · click to browse`;
+  $('#dropTitle').textContent = t('Drop to send');
+  const to = t('to {to}', { to: esc(target().short) });
+  $('#dropSub').innerHTML = compact ? to : `${to} · <kbd>Ctrl</kbd><kbd>V</kbd> ${t('to paste · click to browse')}`;
 }
 function setDrop(state, title, sub) {
   drop.dataset.state = state;
@@ -74,6 +74,13 @@ function setDrop(state, title, sub) {
   if (title !== undefined) $('#dropTitle').textContent = title;
   if (sub !== undefined) $('#dropSub').textContent = sub;
 }
+
+// Sent, but nobody will notice yet.
+const WARN = {
+  later: ['waiting', '{name} will get it next time they open Beam (within 24 h)'],
+  muted: ['not notified', 'Your phone won\'t be notified. Turn on notifications in Beam on the phone'],
+};
+const warnText = (h) => t(WARN[h.warn][1], { name: h.toLabel });
 
 function updateDropFromState() {
   const sendingNow = S.history.filter((h) => h.status === 'sending');
@@ -83,7 +90,7 @@ function updateDropFromState() {
     for (const h of sendingNow) batch.add(h.id);
     const total = batch.size;
     const label = sendingNow[sendingNow.length - 1];
-    setDrop('busy', total > 1 ? `Sending ${total - sendingNow.length + 1} of ${total}…` : 'Sending…', label.kind === 'text' ? 'Text' : label.name);
+    setDrop('busy', total > 1 ? t('Sending {i} of {n}…', { i: total - sendingNow.length + 1, n: total }) : t('Sending…'), label.kind === 'text' ? t('Text') : label.name);
     clearAutoHide();
     return;
   }
@@ -91,11 +98,12 @@ function updateDropFromState() {
   const entries = S.history.filter((h) => batch.has(h.id));
   batch = null;
   const failed = entries.filter((e) => e.status === 'failed');
-  if (failed.length) setDrop('error', failed.length > 1 ? `${failed.length} couldn't be sent` : 'Couldn\'t send', failed[0].error || 'Try again');
+  if (failed.length) setDrop('error', failed.length > 1 ? t('{n} couldn\'t be sent', { n: failed.length }) : t('Couldn\'t send'), tError(failed[0].error || 'Try again'));
   else {
     const toLabel = entries.find((e) => e.toLabel)?.toLabel;
-    const warn = entries.find((e) => e.warn)?.warn;
-    setDrop('done', entries.length > 1 ? `${entries.length} sent` : 'Sent', warn || (toLabel ? `On its way to ${toLabel}` : 'Check your phone'));
+    const warned = entries.find((e) => e.warn);
+    setDrop('done', entries.length > 1 ? t('{n} sent', { n: entries.length }) : t('Sent'),
+      warned ? warnText(warned) : toLabel ? t('On its way to {to}', { to: toLabel }) : t('Check your phone'));
   }
   dropResetTimer = setTimeout(() => setDrop('idle'), failed.length ? 4500 : 2200);
   if (card.classList.contains('compact') && !failed.length) armAutoHide(1500);
@@ -150,6 +158,8 @@ beam.onUi((m) => {
     card.classList.remove('shown');
   } else if (m.type === 'blur') {
     if (!dialogOpen && !recording) collapse();
+  } else if (m.type === 'settings') {
+    $('#settingsBtn').click();
   } else if (m.type === 'received') {
     setTimeout(() => highlight(m.id, false), 50);
   }
@@ -169,13 +179,23 @@ function highlight(id, scroll = true) {
 beam.onState((s) => { S = s; render(); });
 beam.state().then((s) => { S = s; render(); });
 
+// Everything on screen is written again; the parts that only redraw when their data changes are told it did.
+function useLanguage(l) {
+  setLang(l);
+  paintIcons();
+  lastTargetsKey = lastListKey = lastFriendsKey = lastPeopleKey = '';
+  for (const b of document.querySelectorAll('#langSeg button')) b.classList.toggle('on', b.dataset.lang === l);
+}
+
+let shownLang = null;
 function render() {
   if (!S) return;
+  if (S.lang !== shownLang) { shownLang = S.lang; useLanguage(S.lang); }
   const conn = $('#conn');
   const c = S.status.conn;
   conn.className = 'conn ' + c;
-  conn.lastElementChild.textContent = { online: 'Connected', polling: 'Connected (slow)', connecting: 'Connecting…', offline: 'Offline' }[c] || c;
-  conn.title = c === 'polling' ? 'This network blocks live connections; checking every 20 s instead' : '';
+  conn.lastElementChild.textContent = t({ online: 'Connected', polling: 'Connected (slow)', connecting: 'Connecting…', offline: 'Offline' }[c] || c);
+  conn.title = c === 'polling' ? t('This network blocks live connections; checking every 20 s instead') : '';
   renderTargets();
   renderList();
   renderSettings();
@@ -190,10 +210,10 @@ function renderTargets() {
   if (key === lastTargetsKey) return;
   lastTargetsKey = key;
   const box = $('#targets');
-  box.innerHTML = S.targets.map((t) => `<button class="chip${t.key === S.target ? ' on' : ''}" data-key="${esc(t.key)}"
-    title="${esc(t.user ? `Send to ${t.label}` : t.online ? 'Notifications on' : 'Notifications off')}">
-    <span data-icon="${t.user ? 'user' : 'phone'}"></span>${esc(t.label)}${t.user ? '' : `<i class="${t.online ? 'on' : ''}"></i>`}</button>`).join('')
-    + (S.targets.length < 2 ? '<button class="chip add" id="inviteChip"><span data-icon="plus"></span>Invite a friend</button>' : '');
+  box.innerHTML = S.targets.map((x) => `<button class="chip${x.key === S.target ? ' on' : ''}" data-key="${esc(x.key)}"
+    title="${esc(x.user ? t('Send to {to}', { to: x.label }) : t(x.online ? 'Notifications on' : 'Notifications off'))}">
+    <span data-icon="${x.user ? 'user' : 'phone'}"></span>${esc(x.label)}${x.user ? '' : `<i class="${x.online ? 'on' : ''}"></i>`}</button>`).join('')
+    + (S.targets.length < 2 ? '<button class="chip add" id="inviteChip"><span data-icon="plus"></span>' + t('Invite a friend') + '</button>' : '');
   paintIcons(box);
 }
 $('#targets').addEventListener('click', async (e) => {
@@ -211,8 +231,8 @@ function renderList() {
   lastListKey = key;
   const list = $('#list');
   if (!items.length) {
-    list.innerHTML = `<div class="empty"><div class="e-ico" data-icon="inbox"></div><b>${filter === 'out' ? 'Nothing sent yet' : 'Nothing here yet'}</b>
-      ${filter === 'in' ? 'Things from your phone and friends land here.' : 'Drop something above, or send from your phone.'}</div>`;
+    list.innerHTML = `<div class="empty"><div class="e-ico" data-icon="inbox"></div><b>${t(filter === 'out' ? 'Nothing sent yet' : 'Nothing here yet')}</b>
+      ${t(filter === 'in' ? 'Things from your phone and friends land here.' : 'Drop something above, or send from your phone.')}</div>`;
   } else {
     list.innerHTML = items.map(rowHtml).join('');
   }
@@ -228,17 +248,17 @@ function rowHtml(h) {
   const name = h.kind === 'text' ? h.text.trim().split('\n')[0].slice(0, 120) : h.name;
 
   let sub;
-  if (h.status === 'sending') sub = '<span class="sending">Sending…</span>';
-  else if (h.status === 'failed') sub = `<span class="err" title="${esc(h.error)}">Failed · ${esc(h.error || 'try again')}</span>`;
+  if (h.status === 'sending') sub = `<span class="sending">${t('Sending…')}</span>`;
+  else if (h.status === 'failed') sub = `<span class="err" title="${esc(tError(h.error || ''))}">${t('Failed · {why}', { why: esc(tError(h.error || 'try again')) })}</span>`;
   else {
-    const dir = h.dir === 'in' ? `<span class="dir in" data-icon="arrowDown">${esc(h.from || 'Phone')}</span>`
-      : `<span class="dir" data-icon="arrowUp">${esc(h.toLabel || 'Sent')}</span>`;
-    const extra = h.warn ? '<span class="warn" title="' + esc(h.warn) + '">· ' + (/within 24 h/.test(h.warn) ? 'waiting' : 'not notified') + '</span>'
-      : h.savedTo ? '<span class="saved">· in Downloads</span>' : `<span>· ${fmtSize(h.size)}</span>`;
+    const dir = h.dir === 'in' ? `<span class="dir in" data-icon="arrowDown">${esc(h.from || t('Phone'))}</span>`
+      : `<span class="dir" data-icon="arrowUp">${esc(h.toLabel || t('Sent'))}</span>`;
+    const extra = h.warn ? `<span class="warn" title="${esc(warnText(h))}">· ${t(WARN[h.warn][0])}</span>`
+      : h.savedTo ? `<span class="saved">· ${t('in Downloads')}</span>` : `<span>· ${fmtSize(h.size)}</span>`;
     sub = `${dir}<span>· ${ago(h.time)}</span>${h.kind === 'text' ? '' : extra}`;
   }
 
-  const a = (act, icon, title, cls = '') => `<button class="act ${cls}" data-act="${act}" data-icon="${icon}" title="${title}"></button>`;
+  const a = (act, icon, title, cls = '') => `<button class="act ${cls}" data-act="${act}" data-icon="${icon}" title="${t(title)}"></button>`;
   let acts = '';
   if (h.status === 'failed') acts = a('retry', 'retry', 'Try again', 'primary') + a('delete', 'trash', 'Remove', 'danger');
   else if (h.kind === 'text') acts = a('copy', 'copy', 'Copy') + (isUrl(h.text) ? a('open', 'external', 'Open link') : '') + a('delete', 'trash', 'Remove', 'danger');
@@ -246,7 +266,7 @@ function rowHtml(h) {
   else acts = (h.path ? a('reveal', 'folder', 'Show in folder') : '') + a('delete', 'trash', 'Remove', 'danger');
 
   const draggable = h.kind === 'file' && h.path && h.status !== 'sending';
-  const tip = h.kind === 'text' ? 'Double-click to copy' : 'Double-click to open · drag it anywhere';
+  const tip = t(h.kind === 'text' ? 'Double-click to copy' : 'Double-click to open · drag it anywhere');
   return `<div class="row${h.dir === 'in' && !h.seen ? ' unread' : ''}" data-id="${h.id}" ${draggable ? 'draggable="true"' : ''} title="${tip}">
     <div class="thumb">${thumb}</div>
     <div class="info"><div class="name">${esc(name)}</div><div class="sub">${sub}</div></div>
@@ -292,7 +312,7 @@ document.addEventListener('dragenter', (e) => {
   if (internalDrag) return;
   dragDepth++;
   clearAutoHide();
-  if (drop.dataset.state !== 'busy') { clearTimeout(dropResetTimer); setDrop('over', 'Release to send', `to ${target().short}`); }
+  if (drop.dataset.state !== 'busy') { clearTimeout(dropResetTimer); setDrop('over', t('Release to send'), t('to {to}', { to: target().short })); }
 });
 document.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = internalDrag ? 'none' : 'copy'; });
 document.addEventListener('dragleave', (e) => {
@@ -337,7 +357,7 @@ window.addEventListener('keydown', async (e) => {
   if (e.ctrlKey && (e.key === 'v' || e.key === 'V')) {
     e.preventDefault();
     const r = await beam.paste();
-    if (r === 'empty') toast('Clipboard is empty');
+    if (r === 'empty') toast(t('Clipboard is empty'));
   }
 }, true);
 
@@ -355,63 +375,139 @@ function renderSettings() {
   const st = S.settings;
   if (!recording) {
     $('#hotkeyBtn').innerHTML = st.hotkey.split('+').map((k) => `<kbd>${esc(k.trim())}</kbd>`).join('');
-    $('#hotkeyHint').textContent = st.hotkeyOk ? 'Click to change' : 'Taken by another app. Click to pick another';
+    $('#hotkeyHint').textContent = t(st.hotkeyOk ? 'Click to change' : 'Taken by another app. Click to pick another');
     $('#hotkeyHint').style.color = st.hotkeyOk ? '' : 'var(--danger)';
   }
-  for (const t of document.querySelectorAll('.toggle')) t.checked = !!st[t.dataset.key];
+  for (const box of document.querySelectorAll('.toggle')) box.checked = !!st[box.dataset.key];
   const subs = S.status.phoneSubs;
-  $('#subsText').textContent = subs == null ? 'Checking…' : subs > 0 ? `On · ${subs} device${subs > 1 ? 's' : ''}` : 'Off. Open Beam on your phone and turn them on';
+  $('#subsText').textContent = subs == null ? t('Checking…') : subs > 0 ? t(subs > 1 ? 'On · {n} devices' : 'On · {n} device', { n: subs }) : t('Off. Open Beam on your phone and turn them on');
   $('#subsDot').className = 'dot-status ' + (subs == null ? '' : subs > 0 ? 'on' : 'off');
-  try { $('#serverText').textContent = new URL(st.server).host; } catch { $('#serverText').textContent = 'Not set up'; }
+  try { $('#serverText').textContent = new URL(st.server).host; } catch { $('#serverText').textContent = t('Not set up'); }
   renderUpdate(st);
   const nameInput = $('#nameInput');
   if (document.activeElement !== nameInput) nameInput.value = S.me?.name || '';
-  $('#friendRows').innerHTML = S.status.friends.map((f) => `<div class="srow"><div class="srow-text"><div class="t">${esc(f.name)}</div></div></div>`).join('');
+  renderFriends();
+  renderPeople();
+}
+
+// Everyone on Beam: requests to answer first, then friends, then the rest.
+const STANDING = {
+  received: { sub: 'Wants to be friends', acts: [['yes', 'Accept', ''], ['no', 'No', 'ghost']] },
+  friend: { sub: '', acts: [['remove', 'Remove', 'ghost']] },
+  sent: { sub: 'Request sent', acts: [['no', 'Cancel', 'ghost']] },
+  none: { sub: 'Not friends yet', acts: [['yes', 'Add', '']] },
+};
+let lastFriendsKey = '';
+function renderFriends() {
+  const people = S.status.people || [];
+  $('#settingsBtn').classList.toggle('dot', people.some((p) => p.state === 'received'));
+  const key = JSON.stringify(people);
+  if (key === lastFriendsKey) return; // redrawing would undo a "Sure?"
+  lastFriendsKey = key;
+  const order = Object.keys(STANDING);
+  $('#friendRows').innerHTML = [...people].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)).map((p) => {
+    const { sub, acts } = STANDING[p.state];
+    return `<div class="srow" data-id="${esc(p.id)}"><div class="srow-text"><div class="t">${esc(p.name)}</div>${sub ? `<div class="s">${t(sub)}</div>` : ''}</div>
+      ${acts.map(([act, label, cls]) => `<button class="pbtn ${cls}" data-friend="${act}">${t(label)}</button>`).join('')}</div>`;
+  }).join('');
+}
+$('#friendRows').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-friend]');
+  if (!b) return;
+  const act = b.dataset.friend;
+  const p = S.status.people.find((x) => x.id === b.closest('[data-id]').dataset.id);
+  if (act === 'remove' && !askTwice(b, 'Remove')) return;
+  b.disabled = true;
+  try {
+    await beam.friend(p.id, act === 'yes');
+    if (act === 'yes') toast(t(p.state === 'received' ? 'You and {name} are friends now' : 'Request sent to {name}', { name: p.name }));
+    else if (act === 'remove') toast(t('{name} removed', { name: p.name }));
+  } catch (err) { toast(cleanError(err)); b.disabled = false; }
+});
+
+// Only the owner's Beam gets who is friends with whom. Each pair shows in both rows.
+let lastPeopleKey = '';
+function renderPeople() {
+  const people = S.status.owner ? S.status.people : [];
+  $('#peopleSec').hidden = !people.length;
+  const key = JSON.stringify(people);
+  if (key === lastPeopleKey) return;
+  lastPeopleKey = key;
+  const box = $('#peopleRows');
+  const all = [{ id: S.me.id, name: t('You') }, ...people];
+  box.innerHTML = people.map((p) => `<div class="person"><div class="t">${esc(p.name)}</div><div class="person-chips">${
+    all.filter((o) => o.id !== p.id).map((o) => {
+      const on = p.friends.includes(o.id);
+      return `<button class="chip${on ? ' on' : ''}" data-a="${esc(p.id)}" data-b="${esc(o.id)}" aria-pressed="${on}"
+        title="${t(on ? 'Friends. Click to disconnect' : 'Not friends. Click to connect')}"><span data-icon="${on ? 'check' : 'plus'}"></span>${esc(o.name)}</button>`;
+    }).join('')}</div></div>`).join('');
+  paintIcons(box);
+}
+$('#peopleRows').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  b.disabled = true;
+  try { await beam.linkPeople(b.dataset.a, b.dataset.b, b.getAttribute('aria-pressed') !== 'true'); } catch (err) { toast(cleanError(err)); b.disabled = false; }
+});
+
+// The first click asks "Sure?", the second within 3 s goes ahead.
+function askTwice(b, label) {
+  if (b.dataset.confirm) { delete b.dataset.confirm; b.textContent = t(label); return true; }
+  b.dataset.confirm = '1';
+  b.textContent = t('Sure?');
+  setTimeout(() => { delete b.dataset.confirm; b.textContent = t(label); }, 3000);
+  return false;
 }
 
 function renderUpdate(st) {
   const u = st.update;
   $('#versionText').textContent = `Beam ${st.version}`;
-  $('#updateText').textContent = {
+  $('#updateText').textContent = t({
     off: 'Running from source, no automatic updates',
     idle: 'Up to date. Updates install by themselves',
     checking: 'Checking for updates…',
-    downloading: `Downloading ${u.version}…`,
-    ready: `${u.version} is ready. It installs next time Beam is idle`,
-    error: `Couldn't check for updates${u.error ? ` (${u.error})` : ''}`,
-  }[u.state] || '';
+    downloading: 'Downloading {v}…',
+    ready: '{v} is ready. It installs next time Beam is idle',
+    error: 'Couldn\'t check for updates{why}',
+  }[u.state] || '', { v: u.version, why: u.error ? ` (${u.error})` : '' });
   const btn = $('#updateBtn');
   btn.hidden = !['idle', 'error', 'ready'].includes(u.state);
-  btn.textContent = u.state === 'ready' ? 'Restart now' : 'Check now';
+  btn.textContent = t(u.state === 'ready' ? 'Restart now' : 'Check now');
 }
 $('#updateBtn').onclick = () => (S.settings.update.state === 'ready' ? beam.installUpdate() : beam.checkUpdates());
 
-const cleanError = (e) => String(e.message || e).replace(/^Error invoking remote method '[\w:-]+': (Error: )?/, '');
+const cleanError = (e) => tError(String(e.message || e).replace(/^Error invoking remote method '[\w:-]+': (Error: )?/, ''));
 
 async function makeInvite(fromChip) {
   try {
     const inv = await beam.invite();
     $('#inviteUrl').textContent = inv.url;
     $('#inviteBox').hidden = false;
-    toast('Invite link copied. Send it to your friend');
+    toast(t('Invite link copied. Send it to your friend'));
     if (fromChip) { $('#sheet').classList.add('open'); $('#sheet').setAttribute('aria-hidden', 'false'); }
   } catch (e) {
     toast(cleanError(e));
   }
 }
 $('#inviteBtn').onclick = () => makeInvite(false);
-$('#inviteUrl').onclick = () => { beam.copyText($('#inviteUrl').textContent); toast('Copied'); };
+$('#inviteUrl').onclick = () => { beam.copyText($('#inviteUrl').textContent); toast(t('Copied')); };
 
 $('#nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { e.stopPropagation(); e.target.value = S.me?.name || ''; e.target.blur(); } });
 $('#nameInput').addEventListener('change', async (e) => {
   const name = e.target.value.trim();
   if (!name || name === S.me?.name) { e.target.value = S.me?.name || ''; return; }
-  try { await beam.rename(name); toast('Name saved'); } catch (err) { toast(cleanError(err)); e.target.value = S.me?.name || ''; }
+  try { await beam.setMe({ name }); toast(t('Name saved')); } catch (err) { toast(cleanError(err)); e.target.value = S.me?.name || ''; }
 });
 
-for (const t of document.querySelectorAll('.toggle')) {
-  t.addEventListener('change', async () => {
-    const r = await beam.setConfig({ [t.dataset.key]: t.checked });
+$('#langSeg').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-lang]');
+  if (!b || b.classList.contains('on')) return;
+  try { await beam.setMe({ lang: b.dataset.lang }); } catch (err) { toast(cleanError(err)); }
+});
+
+for (const box of document.querySelectorAll('.toggle')) {
+  box.addEventListener('change', async () => {
+    const r = await beam.setConfig({ [box.dataset.key]: box.checked });
     if (!r.ok) toast(r.msg);
   });
 }
@@ -427,7 +523,7 @@ $('#pairBtn').onclick = async () => {
     clearInterval(codeTimer);
     const tick = () => {
       const left = Math.max(0, Math.round((until - Date.now()) / 1000));
-      $('#codeTimer').textContent = left ? `in Beam on the phone · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Expired';
+      $('#codeTimer').textContent = left ? t('in Beam on the phone · {left}', { left: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` }) : t('Expired');
       if (!left) { clearInterval(codeTimer); setTimeout(() => { $('#codeBox').hidden = true; }, 1500); }
     };
     tick();
@@ -440,8 +536,8 @@ $('#pairBtn').onclick = async () => {
 $('#hotkeyBtn').onclick = () => {
   recording = true;
   $('#hotkeyBtn').classList.add('recording');
-  $('#hotkeyBtn').innerHTML = '<kbd>Press a shortcut…</kbd>';
-  $('#hotkeyHint').textContent = 'Esc to cancel';
+  $('#hotkeyBtn').innerHTML = `<kbd>${t('Press a shortcut…')}</kbd>`;
+  $('#hotkeyHint').textContent = t('Esc to cancel');
   $('#hotkeyHint').style.color = '';
 };
 function stopRecording() {
@@ -461,22 +557,20 @@ async function recordKey(e) {
   else if (/^F\d{1,2}$/.test(e.code)) key = e.code;
   else if (e.code === 'Space') key = 'Space';
   if (!key) { $('#hotkeyBtn').innerHTML = mods.map((m) => `<kbd>${m}</kbd>`).join('') + '<kbd>…</kbd>'; return; }
-  if (!mods.length && !/^F\d/.test(key)) { $('#hotkeyHint').textContent = 'Add Ctrl, Alt or Win'; return; }
+  if (!mods.length && !/^F\d/.test(key)) { $('#hotkeyHint').textContent = t('Add Ctrl, Alt or Win'); return; }
   const combo = [...mods, key].join('+');
   recording = false;
   $('#hotkeyBtn').classList.remove('recording');
   const r = await beam.setConfig({ hotkey: combo });
-  toast(r.ok ? `Shortcut set to ${combo}` : r.msg);
+  toast(r.ok ? t('Shortcut set to {key}', { key: combo }) : r.msg);
   renderSettings();
 }
 
 $('#openInboxBtn').onclick = () => beam.openInbox();
 $('#clearBtn').onclick = async () => {
-  const b = $('#clearBtn');
-  if (b.dataset.confirm) { delete b.dataset.confirm; b.textContent = 'Clear'; await beam.clearHistory(); toast('History cleared'); return; }
-  b.dataset.confirm = '1';
-  b.textContent = 'Sure?';
-  setTimeout(() => { delete b.dataset.confirm; b.textContent = 'Clear'; }, 3000);
+  if (!askTwice($('#clearBtn'), 'Clear')) return;
+  await beam.clearHistory();
+  toast(t('History cleared'));
 };
 $('#quitBtn').onclick = () => beam.quit();
 

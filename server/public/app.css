@@ -178,6 +178,10 @@ b { font-weight: 600; }
 .group { background: var(--surface); border-radius: 18px; overflow: hidden; box-shadow: var(--shadow); }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; min-height: 56px; position: relative; }
 .row + .row::before { content: ""; position: absolute; top: 0; left: 58px; right: 0; height: 1px; background: var(--line); }
+#people .row + .row::before { left: 14px; }
+.big-ico { width: 84px; height: 84px; margin: 0 auto 8px; border-radius: 26px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #5b5fff, #a65bff 60%, #ff6fae); }
+.big-ico svg { width: 40px; height: 40px; }
+#notify .btn.wide, #addapp .btn.wide { margin-top: 8px; }
 button.row:active { background: var(--surface-2); }
 .row-ico { flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: #fff; background: var(--c, var(--accent)); }
 .row-ico svg { width: 18px; height: 18px; }

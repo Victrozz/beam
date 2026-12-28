@@ -12,11 +12,11 @@ const ICONS = {
 for (const n of document.querySelectorAll('[data-icon]')) n.insertAdjacentHTML('afterbegin', ICONS[n.dataset.icon] || '');
 
 function toast(msg) {
-  const t = $('#toast');
-  t.textContent = msg;
-  t.classList.add('show');
+  const box = $('#toast');
+  box.textContent = t(msg);
+  box.classList.add('show');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove('show'), 2400);
+  toast.timer = setTimeout(() => box.classList.remove('show'), 2400);
 }
 
 const code = (new URLSearchParams(location.search).get('c') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -25,7 +25,7 @@ const copyLink = () => navigator.clipboard.writeText(link).then(() => true, () =
 const isPhone = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 function fail(msg) {
-  $('#error').textContent = msg;
+  $('#error').textContent = tError(msg);
   $('#error').hidden = false;
 }
 
@@ -34,11 +34,12 @@ function fail(msg) {
   const res = await fetch(`/api/invites/${code}`).catch(() => null);
   const data = res ? await res.json().catch(() => ({})) : {};
   if (!res || !res.ok) return fail(data.error || 'Can\'t reach Beam right now. Try again in a minute.');
-  document.title = `${data.from} invited you to Beam`;
-  $('#title').textContent = `${data.from} invited you to Beam`;
+  document.title = $('#title').textContent = t('{name} invited you to Beam', { name: data.from });
   $('#code').textContent = `${code.slice(0, 4)}-${code.slice(4)}`;
   $('#download').href = DOWNLOAD;
   $('#steps').hidden = false;
+  $('#fromName').textContent = data.from;
+  $('#haveIt').hidden = false;
   $('#mobileNote').hidden = !isPhone;
 })();
 
