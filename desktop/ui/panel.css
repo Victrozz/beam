@@ -193,11 +193,6 @@ kbd { font: 600 11px/1 "Segoe UI Variable Text", "Segoe UI", sans-serif; padding
 .name-input { flex: none; width: 132px; font-family: inherit; font-size: 12.5px; font-weight: 600; color: var(--text); background: var(--surface); border: 0; border-radius: 8px;
   padding: 7px 10px; box-shadow: 0 0 0 1px var(--line); user-select: text; -webkit-user-select: text; }
 .name-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.friend-st { display: flex; gap: 10px; font-size: 11.5px; color: var(--muted); flex: none; }
-.friend-st span { display: inline-flex; align-items: center; gap: 4px; }
-.friend-st svg { width: 13px; height: 13px; }
-.friend-st i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); opacity: 0.5; }
-.friend-st i.on { background: var(--ok); opacity: 1; }
 .digits { font: 700 30px/1.1 "Cascadia Mono", Consolas, monospace; letter-spacing: 0.12em;
   background: linear-gradient(120deg, var(--accent), var(--accent-2) 55%, var(--accent-3)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .dot-status { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; margin-right: 4px; }

@@ -51,6 +51,12 @@ let history = [];
 let saveTimer;
 function loadHistory() {
   try { history = JSON.parse(fs.readFileSync(HISTORY_PATH, 'utf8')); } catch { history = []; }
+  // Up to 3.1 things went to "Diego's laptop" or "Diego's phone"; now they go to Diego.
+  for (const h of history) if (/^(?!self:).+:(laptop|phone)$/.test(h.toKey || '')) {
+    h.toKey = h.toKey.replace(/:.*$/, '');
+    h.toLabel = h.toLabel?.replace(/'s (laptop|phone)$/, '');
+    h.warn = null;
+  }
   // Sends interrupted by a quit can't be resumed; show them as failed so they can be retried.
   for (const h of history) if (h.status === 'sending') { h.status = 'failed'; h.error = 'Interrupted'; }
   const cutoff = Date.now() - RETENTION_MS;
@@ -67,18 +73,16 @@ const newId = () => crypto.randomBytes(6).toString('hex');
 // ---------- state shared with the panel ----------
 const status = { conn: 'connecting', phoneSubs: null, friends: [] };
 
-// Where things go: your own phone, or a friend's laptop or phone. Keys look like "self:phone" or "<userId>:laptop".
+// Where things go: your own phone, or a friend (it reaches all their devices). Keys are "self:phone" or the friend's id.
 function targets() {
-  const list = [{ key: 'self:phone', user: null, to: 'phone', label: 'My phone', short: 'your phone', online: status.phoneSubs > 0 }];
-  for (const f of status.friends) {
-    list.push({ key: `${f.id}:laptop`, user: f.id, name: f.name, to: 'laptop', label: `${f.name}'s laptop`, short: `${f.name}'s laptop`, online: f.laptop });
-    list.push({ key: `${f.id}:phone`, user: f.id, name: f.name, to: 'phone', label: `${f.name}'s phone`, short: `${f.name}'s phone`, online: f.phone });
-  }
-  return list;
+  return [
+    { key: 'self:phone', user: null, label: 'My phone', short: 'your phone', online: status.phoneSubs > 0 },
+    ...status.friends.map((f) => ({ key: f.id, user: f.id, label: f.name, short: f.name })),
+  ];
 }
 function targetFor(key) {
   const list = targets();
-  return list.find((t) => t.key === key) || list[0];
+  return list.find((t) => t.key === key || (t.user && key?.startsWith(`${t.user}:`))) || list[0]; // "<id>:laptop" is from 3.1 and older
 }
 
 function snapshot() {
@@ -241,13 +245,13 @@ async function pump() {
     try {
       const { body, headers } = await load();
       if (Buffer.isBuffer(body)) entry.size = body.length; // zips only know their size once built
-      const res = await api(`/api/send?to=${target.to}&from=laptop${target.user ? `&user=${encodeURIComponent(target.user)}` : ''}`, { method: 'POST', body, headers });
+      const res = await api(`/api/send?from=laptop&${target.user ? `user=${encodeURIComponent(target.user)}` : 'to=phone'}`, { method: 'POST', body, headers });
       const data = await res.json();
       entry.status = 'sent';
-      entry.warn = data.pushed === 0
-        ? (target.user ? `${target.name} has notifications off, they'll see it when they open Beam` : 'Your phone won\'t be notified. Turn on notifications in Beam on the phone')
-        : data.laptopOnline === false ? `${target.label} is offline. It'll arrive when it's back on (within 24 h)` : null;
-      if (data.pushed !== undefined && !target.user) status.phoneSubs = data.pushed;
+      entry.warn = target.user
+        ? (data.reached ? null : `${target.label} will get it next time they open Beam (within 24 h)`)
+        : data.pushed === 0 ? 'Your phone won\'t be notified. Turn on notifications in Beam on the phone' : null;
+      if (!target.user) status.phoneSubs = data.pushed;
     } catch (e) {
       entry.status = 'failed';
       entry.error = e.message;
@@ -583,7 +587,7 @@ function install({ startup = true } = {}) {
   if (app.isPackaged && !process.execPath.startsWith(oldApp + path.sep)) require('original-fs').rm(oldApp, { recursive: true, force: true }, () => {});
 }
 
-// Right-click → Send to → "My phone (Beam)", "Diego's laptop (Beam)", ...
+// Right-click → Send to → "My phone (Beam)", "Diego (Beam)", ...
 let sendToKey = '';
 function syncSendTo(force = false) {
   if (SANDBOX) return;

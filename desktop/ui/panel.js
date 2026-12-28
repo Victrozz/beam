@@ -22,7 +22,7 @@ const ICONS = {
   globe: P('<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 4 10 15 15 0 0 1-4 10 15 15 0 0 1-4-10 15 15 0 0 1 4-10z"/>'),
   inbox: P('<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.6 5h12.8L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/>'),
   phone: P('<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>'),
-  laptop: P('<rect x="4" y="4" width="16" height="11" rx="2"/><path d="M2 19h20"/>'),
+  user: P('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
   plus: P('<path d="M12 5v14M5 12h14"/>'),
 };
 const paintIcons = (root = document) => {
@@ -191,8 +191,8 @@ function renderTargets() {
   lastTargetsKey = key;
   const box = $('#targets');
   box.innerHTML = S.targets.map((t) => `<button class="chip${t.key === S.target ? ' on' : ''}" data-key="${esc(t.key)}"
-    title="${esc(t.to === 'phone' ? (t.online ? 'Notifications on' : 'Notifications off') : (t.online ? 'Online' : 'Offline, gets it when back'))}">
-    <span data-icon="${t.to}"></span>${esc(t.label)}<i class="${t.online ? 'on' : ''}"></i></button>`).join('')
+    title="${esc(t.user ? `Send to ${t.label}` : t.online ? 'Notifications on' : 'Notifications off')}">
+    <span data-icon="${t.user ? 'user' : 'phone'}"></span>${esc(t.label)}${t.user ? '' : `<i class="${t.online ? 'on' : ''}"></i>`}</button>`).join('')
     + (S.targets.length < 2 ? '<button class="chip add" id="inviteChip"><span data-icon="plus"></span>Invite a friend</button>' : '');
   paintIcons(box);
 }
@@ -233,7 +233,7 @@ function rowHtml(h) {
   else {
     const dir = h.dir === 'in' ? `<span class="dir in" data-icon="arrowDown">${esc(h.from || 'Phone')}</span>`
       : `<span class="dir" data-icon="arrowUp">${esc(h.toLabel || 'Sent')}</span>`;
-    const extra = h.warn ? '<span class="warn" title="' + esc(h.warn) + '">· ' + (/offline/.test(h.warn) ? 'waiting' : 'not notified') + '</span>'
+    const extra = h.warn ? '<span class="warn" title="' + esc(h.warn) + '">· ' + (/within 24 h/.test(h.warn) ? 'waiting' : 'not notified') + '</span>'
       : h.savedTo ? '<span class="saved">· in Downloads</span>' : `<span>· ${fmtSize(h.size)}</span>`;
     sub = `${dir}<span>· ${ago(h.time)}</span>${h.kind === 'text' ? '' : extra}`;
   }
@@ -366,11 +366,7 @@ function renderSettings() {
   renderUpdate(st);
   const nameInput = $('#nameInput');
   if (document.activeElement !== nameInput) nameInput.value = S.me?.name || '';
-  $('#friendRows').innerHTML = S.status.friends.map((f) => `<div class="srow">
-    <div class="srow-text"><div class="t">${esc(f.name)}</div></div>
-    <div class="friend-st"><span title="${f.laptop ? 'Laptop online' : 'Laptop offline'}" data-icon="laptop"><i class="${f.laptop ? 'on' : ''}"></i></span>
-    <span title="${f.phone ? 'Phone notifications on' : 'Phone notifications off'}" data-icon="phone"><i class="${f.phone ? 'on' : ''}"></i></span></div></div>`).join('');
-  paintIcons($('#friendRows'));
+  $('#friendRows').innerHTML = S.status.friends.map((f) => `<div class="srow"><div class="srow-text"><div class="t">${esc(f.name)}</div></div></div>`).join('');
 }
 
 function renderUpdate(st) {

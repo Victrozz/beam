@@ -2,4 +2,4 @@
 
 If Windows says *"Windows protected your PC"*, click **More info → Run anyway**. Beam is a small free app without a paid code-signing certificate.
 
-New in this version: Beam stays connected when your internet provider blocks Cloudflare (Movistar and others in Spain do it during football matches). The laptop finds another way to the server within about 20 seconds and goes back to normal when the block ends. Installed copies update themselves.
+New in this version: friends show up once, by name. Pick Diego and it reaches both Diego's laptop and phone. Beam no longer shows which devices your friends have or whether they're on. Installed copies update themselves.

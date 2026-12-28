@@ -9,6 +9,7 @@ const PAIR_MS = 10 * 60 * 1000;
 const INVITE_MS = 14 * 24 * 3600 * 1000;
 const INVITE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I to misread
 const DEVICES = ['phone', 'laptop'];
+const ANY = 'any';                    // to_dev of things sent to a friend: they reach all their devices
 
 export default {
   async fetch(req, env) {
@@ -53,7 +54,7 @@ export class Hub extends DurableObject {
       CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, by_user TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS pairs (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL);
     `);
-    this.addColumns('items', ['from_user', 'to_user', 'from_dev', 'to_dev']);
+    this.addColumns('items', ['from_user', 'to_user', 'from_dev', 'to_dev', 'phone_got']);
     this.addColumns('subs', ['user_id']);
     // Laptop keepalives are answered without waking the object up.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
@@ -138,7 +139,6 @@ export class Hub extends DurableObject {
       if (req.headers.get('upgrade') !== 'websocket') return json({ error: 'expected websocket' }, 426);
       const [client, server] = Object.values(new WebSocketPair());
       this.ctx.acceptWebSocket(server, ['laptop', `laptop:${me.id}`]);
-      this.presenceChanged(server);
       return new Response(null, { status: 101, webSocket: client });
     }
     if (path === '/api/me') {
@@ -147,7 +147,7 @@ export class Hub extends DurableObject {
         if (!name) return json({ error: 'Type a name' }, 400);
         this.sql.exec('UPDATE users SET name = ? WHERE id = ?', name, me.id);
         me.name = name;
-        this.presenceChanged();
+        this.friendsChanged();
       }
       return json(me);
     }
@@ -189,19 +189,24 @@ export class Hub extends DurableObject {
     if (path === '/api/send' && m === 'POST') return this.receive(req, url, me);
     if (path === '/api/items' && m === 'GET') {
       // The phone's feed: what reached this user's phone, and what their phone sent.
+      // Things from friends also wait for the laptop, so the phone having them is noted apart from the laptop's ack.
+      this.sql.exec('UPDATE items SET phone_got = 1 WHERE to_user = ? AND to_dev = ? AND phone_got IS NULL', me.id, ANY);
       return json(this.sql.exec(`
-        SELECT i.id, i.kind, i.name, i.mime, i.size, i.text, i.created, i.delivered, i.from_user, i.to_user, i.from_dev, i.to_dev,
-          f.name AS from_name, t.name AS to_name
+        SELECT i.id, i.kind, i.name, i.mime, i.size, i.text, i.created, (i.delivered OR i.phone_got IS NOT NULL) AS delivered,
+          i.from_user, i.to_user, i.from_dev, i.to_dev, f.name AS from_name, t.name AS to_name
         FROM items i LEFT JOIN users f ON f.id = i.from_user LEFT JOIN users t ON t.id = i.to_user
-        WHERE (i.to_user = ? AND i.to_dev = 'phone') OR (i.from_user = ? AND i.from_dev = 'phone')
+        WHERE (i.to_user = ? AND i.to_dev IN ('phone', '${ANY}')) OR (i.from_user = ? AND i.from_dev = 'phone')
         ORDER BY i.created DESC LIMIT 60`, me.id, me.id).toArray()
-        .map(i => ({ ...i, incoming: i.to_user === me.id && i.to_dev === 'phone', dir: i.to_user === me.id && i.to_dev === 'phone' ? 'to_phone' : 'to_laptop' })));
+        .map(i => {
+          const incoming = i.to_user === me.id && i.to_dev !== 'laptop';
+          return { ...i, incoming, dir: incoming ? 'to_phone' : 'to_laptop' };
+        }));
     }
     if (path === '/api/pending' && m === 'GET') {
       return json(this.sql.exec(`
         SELECT i.id, i.kind, i.name, i.mime, i.size, i.text, i.created, i.from_user, i.from_dev, f.name AS from_name
         FROM items i LEFT JOIN users f ON f.id = i.from_user
-        WHERE i.to_user = ? AND i.to_dev = 'laptop' AND i.delivered = 0 ORDER BY i.created`, me.id).toArray());
+        WHERE i.to_user = ? AND i.to_dev IN ('laptop', '${ANY}') AND i.delivered = 0 ORDER BY i.created`, me.id).toArray());
     }
 
     const itemMatch = path.match(/^\/api\/items\/([0-9a-f]+)(\/ack)?$/);
@@ -241,15 +246,15 @@ export class Hub extends DurableObject {
   subCount(userId) { return this.sql.exec('SELECT COUNT(*) AS n FROM subs WHERE user_id = ?', userId).one().n; }
   laptopOnline(userId) { return this.ctx.getWebSockets(`laptop:${userId}`).length > 0; }
 
+  // Only names: which devices a friend has, and whether they're on, is nobody else's business.
   friends(me) {
-    return this.sql.exec('SELECT id, name FROM users WHERE id != ? ORDER BY created', me.id).toArray()
-      .map(u => ({ ...u, phone: this.subCount(u.id) > 0, laptop: this.laptopOnline(u.id) }));
+    return this.sql.exec('SELECT id, name FROM users WHERE id != ? ORDER BY created', me.id).toArray();
   }
 
-  // Lets open laptops refresh their friends list when someone comes online, goes away or renames.
-  presenceChanged(except) {
+  // Lets open laptops refresh their friends list when someone joins or renames ("presence" is what 3.x listens for).
+  friendsChanged() {
     for (const ws of this.ctx.getWebSockets('laptop')) {
-      if (ws !== except) try { ws.send(JSON.stringify({ type: 'presence' })); } catch {}
+      try { ws.send(JSON.stringify({ type: 'presence' })); } catch {}
     }
   }
 
@@ -280,19 +285,21 @@ export class Hub extends DurableObject {
     this.sql.exec('DELETE FROM invites WHERE code = ?', code);
     const id = newId();
     this.sql.exec('INSERT INTO users (id, name, created) VALUES (?, ?, ?)', id, name, Date.now());
-    this.presenceChanged();
+    this.friendsChanged();
     return json({ token: await this.issueToken(id), user: { id, name } });
   }
 
   // Accepts raw bytes (X-Name / X-Kind headers), multipart forms (iOS Shortcuts, web app) or JSON {text}.
-  // ?to=phone|laptop picks the device, ?user= a friend (default: yourself), ?from= the sending device.
+  // ?to=phone|laptop picks which of your own devices, ?from= the sending one. With ?user= it goes to a friend,
+  // on every device they have: a device picked by an older Beam (up to 3.1) is ignored.
   async receive(req, url, me) {
-    const to = url.searchParams.get('to') === 'laptop' ? 'laptop' : 'phone';
+    const asked = url.searchParams.get('to') === 'laptop' ? 'laptop' : 'phone';
     const toUser = url.searchParams.get('user') || me.id;
     const target = toUser === me.id ? me : this.sql.exec('SELECT id, name FROM users WHERE id = ?', toUser).toArray()[0];
     if (!target) return json({ error: 'That person isn\'t on Beam anymore' }, 404);
     const fromParam = url.searchParams.get('from');
-    const from = DEVICES.includes(fromParam) ? fromParam : to === 'phone' ? 'laptop' : 'phone';
+    const from = DEVICES.includes(fromParam) ? fromParam : asked === 'phone' ? 'laptop' : 'phone';
+    const to = target.id === me.id ? asked : ANY;
     if (target.id === me.id && from === to) return json({ error: 'That\'s this device' }, 400);
 
     const ct = req.headers.get('content-type') || '';
@@ -334,20 +341,29 @@ export class Hub extends DurableObject {
     }
 
     await this.armCleanup();
-    // Tell the sender whether anyone will actually notice, so it can warn instead of failing silently.
-    if (to === 'phone') {
+    const ids = items.map(i => i.id);
+    let laptopOnline = false, pushed = 0;
+    if (to !== 'phone') {
+      const sockets = this.ctx.getWebSockets(`laptop:${target.id}`);
+      laptopOnline = sockets.length > 0;
+      for (const ws of sockets) {
+        try { ws.send(JSON.stringify({ type: 'item' })); } catch {}
+      }
+    }
+    if (to !== 'laptop') {
       const n = items.length;
       const first = items[0];
       const body = n > 1 ? `${n} items` : first.kind === 'text' ? first.text.slice(0, 180) : first.name;
       const title = target.id === me.id ? 'From your laptop' : `From ${me.name}`;
-      const pushed = await this.pushTo(target.id, { title, body, id: first.id }, url.origin);
-      return json({ ok: true, ids: items.map(i => i.id), pushed });
+      pushed = await this.pushTo(target.id, { title, body, id: first.id }, url.origin);
     }
-    const sockets = this.ctx.getWebSockets(`laptop:${target.id}`);
-    for (const ws of sockets) {
-      try { ws.send(JSON.stringify({ type: 'item' })); } catch {}
+    // Tell the sender whether anyone will actually notice, so it can warn instead of failing silently.
+    // For a friend that's one answer for the person, never which device; 3.1 and older read it from the other two fields.
+    if (to === ANY) {
+      const reached = laptopOnline || pushed > 0;
+      return json({ ok: true, ids, reached, laptopOnline: reached, pushed: reached ? 1 : 0 });
     }
-    return json({ ok: true, ids: items.map(i => i.id), laptopOnline: sockets.length > 0 });
+    return json({ ok: true, ids, ...(to === 'phone' ? { pushed } : { laptopOnline }) });
   }
 
   async pushTo(userId, payload, origin) {
@@ -384,6 +400,5 @@ export class Hub extends DurableObject {
   webSocketMessage() {}
   webSocketClose(ws, code) {
     try { ws.close(code, 'bye'); } catch {}
-    this.presenceChanged(ws);
   }
 }

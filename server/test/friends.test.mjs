@@ -47,25 +47,40 @@ check('server key signs in as the owner', ownerLogin.status === 200 && ownerLogi
 
 const fr = await call('/api/friends', { token: OWNER });
 check('owner sees Diego as a friend', fr.data.some((f) => f.id === diego.id && f.name === 'Diego'), JSON.stringify(fr.data));
+check('friends are only a name, no devices', fr.data.every((f) => Object.keys(f).sort().join() === 'id,name'), JSON.stringify(fr.data));
 const fr2 = await call('/api/friends', { token: DIEGO });
 check('Diego sees the owner', fr2.data.some((f) => f.id === owner.id), JSON.stringify(fr2.data));
 
-// Owner's laptop -> Diego's laptop
-const s1 = await call(`/api/send?to=laptop&user=${diego.id}&from=laptop`, { token: OWNER, method: 'POST', body: 'hola diego', headers: { 'x-kind': 'text', 'content-type': 'text/plain' } });
-check('send text to a friend\'s laptop', s1.status === 200 && s1.data.ok, JSON.stringify(s1.data));
+// Owner's laptop -> Diego, on every device
+const s1 = await call(`/api/send?user=${diego.id}&from=laptop`, { token: OWNER, method: 'POST', body: 'hola diego', headers: { 'x-kind': 'text', 'content-type': 'text/plain' } });
+check('send text to a friend', s1.status === 200 && s1.data.ok, JSON.stringify(s1.data));
+check('nobody noticed yet: no laptop connected, no notifications', s1.data.reached === false, JSON.stringify(s1.data));
 const pend = await call('/api/pending', { token: DIEGO });
 const got = pend.data.find((i) => i.id === s1.data.ids[0]);
 check('it is pending on Diego\'s laptop, from the owner', got && got.text === 'hola diego' && got.from_name === owner.name && got.from_dev === 'laptop', JSON.stringify(pend.data));
 check('owner\'s own pending does not include it', !(await call('/api/pending', { token: OWNER })).data.some((i) => i.id === s1.data.ids[0]));
 
-// Diego's laptop -> owner's phone (file)
+// The same item is on Diego's phone, and the phone having it doesn't take it away from the laptop
+const onPhone = (await call('/api/items', { token: DIEGO })).data.find((i) => i.id === s1.data.ids[0]);
+check('it is on Diego\'s phone too, as incoming', onPhone && onPhone.incoming && onPhone.from_name === owner.name, JSON.stringify(onPhone));
+check('and still pending on the laptop', (await call('/api/pending', { token: DIEGO })).data.some((i) => i.id === s1.data.ids[0]));
+
+// Sent from the owner's phone: "delivered" once any of Diego's devices has it
+const s4 = await call(`/api/send?user=${diego.id}&from=phone`, { token: OWNER, method: 'POST', body: 'desde el movil', headers: { 'x-kind': 'text' } });
+const sentItem = async () => (await call('/api/items', { token: OWNER })).data.find((i) => i.id === s4.data.ids[0]);
+check('not delivered before Diego has it', (await sentItem()).delivered === 0 && !(await sentItem()).incoming);
+await call('/api/items', { token: DIEGO });
+check('delivered once Diego\'s phone has it', (await sentItem()).delivered === 1);
+
+// Diego's laptop -> owner, asking for the phone the way Beam 3.1 does (file)
 const s2 = await call(`/api/send?to=phone&user=${owner.id}&from=laptop`, { token: DIEGO, method: 'POST', body: 'PNGDATA', headers: { 'x-kind': 'file', 'x-name': encodeURIComponent('foto ñ.png'), 'content-type': 'image/png' } });
-check('send file to a friend\'s phone', s2.status === 200 && 'pushed' in s2.data, JSON.stringify(s2.data));
+check('send file to a friend from an older Beam', s2.status === 200 && 'pushed' in s2.data, JSON.stringify(s2.data));
 const feed = await call('/api/items', { token: OWNER });
 const f2 = feed.data.find((i) => i.id === s2.data.ids[0]);
 check('it is in the owner\'s phone feed as incoming from Diego', f2 && f2.incoming && f2.from_name === 'Diego' && f2.name === 'foto ñ.png', JSON.stringify(f2));
 check('owner can download it', (await call(`/api/items/${s2.data.ids[0]}`, { token: OWNER })).data === 'PNGDATA');
 const diegoFeed = await call('/api/items', { token: DIEGO });
+check('a device picked by an older Beam is ignored: it is on the laptop as well', (await call('/api/pending', { token: OWNER })).data.some((i) => i.id === s2.data.ids[0]));
 check('it is not in Diego\'s phone feed (sent from his laptop)', !diegoFeed.data.some((i) => i.id === s2.data.ids[0]));
 
 // Owner's phone -> own laptop, the old way (no from/user params)
@@ -100,13 +115,14 @@ check('pair code is single use', (await call('/api/pair/claim', { method: 'POST'
 await call('/api/me', { token: DIEGO, method: 'POST', body: { name: 'Diego G' } });
 check('rename shows up for friends', (await call('/api/friends', { token: OWNER })).data.some((f) => f.id === diego.id && f.name === 'Diego G'));
 
-// WebSocket ping + presence
+// WebSocket ping
 const ws = new WebSocket(BASE.replace(/^http/, 'ws') + '/api/ws?t=' + DIEGO);
 await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
-const online = await call('/api/friends', { token: OWNER });
-check('Diego\'s laptop shows online when connected', online.data.find((f) => f.id === diego.id).laptop === true);
+check('Diego sees their own laptop online', (await call('/api/status', { token: DIEGO })).data.laptopOnline === true);
+check('friends can\'t tell', !JSON.stringify((await call('/api/status', { token: OWNER })).data.friends).includes('true'));
 const msg = new Promise((r) => { ws.onmessage = (e) => r(String(e.data)); });
-await call(`/api/send?to=laptop&user=${diego.id}&from=phone`, { token: OWNER, method: 'POST', body: 'ping', headers: { 'x-kind': 'text' } });
+const s5 = await call(`/api/send?user=${diego.id}&from=phone`, { token: OWNER, method: 'POST', body: 'ping', headers: { 'x-kind': 'text' } });
+check('the sender knows it reached Diego, not where', s5.data.reached === true && s5.data.laptopOnline === true && s5.data.pushed === 1, JSON.stringify(s5.data));
 check('Diego\'s laptop is told about new items live', (await msg).includes('"item"'));
 ws.close();
 

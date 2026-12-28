@@ -49,7 +49,7 @@ const state = {
   skipInstall: false,
   viewing: null,
   status: null,
-  target: load('beam.target') || 'self:laptop', // "<userId|self>:<laptop|phone>"
+  target: (load('beam.target') || 'self:laptop').replace(/^(?!self:)(.+):.*$/, '$1'), // "self:laptop" or a friend's id (it used to be "<id>:laptop")
 };
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -190,12 +190,10 @@ async function refreshStatus() {
 
 // ---------- who to send to ----------
 function targets() {
-  const list = [{ key: 'self:laptop', user: null, to: 'laptop', label: 'My laptop', icon: 'laptop', online: state.status?.laptopOnline }];
-  for (const f of state.status?.friends || []) {
-    list.push({ key: `${f.id}:laptop`, user: f, to: 'laptop', label: `${f.name}'s laptop`, icon: 'laptop', online: f.laptop });
-    list.push({ key: `${f.id}:phone`, user: f, to: 'phone', label: `${f.name}'s phone`, icon: 'phone', online: f.phone });
-  }
-  return list;
+  return [
+    { key: 'self:laptop', user: null, label: 'My laptop', online: state.status?.laptopOnline },
+    ...(state.status?.friends || []).map((f) => ({ key: f.id, user: f, label: f.name })), // reaches all their devices
+  ];
 }
 function currentTarget() {
   const list = targets();
@@ -208,14 +206,13 @@ function renderTargets() {
   const box = $('#targets');
   box.hidden = list.length < 2;
   box.innerHTML = list.map((t) => `<button class="target${t.key === cur.key ? ' on' : ''}" data-key="${esc(t.key)}">
-    <span data-icon="${t.icon}"></span><span>${esc(t.label)}</span><i class="${t.online ? 'on' : ''}"></i></button>`).join('');
+    <span data-icon="${t.user ? 'user' : 'laptop'}"></span><span>${esc(t.label)}</span>${t.user ? '' : `<i class="${t.online ? 'on' : ''}"></i>`}</button>`).join('');
   paintIcons(box);
   $('#heroTitle').textContent = cur.user ? `Send to ${cur.label}` : 'Send to laptop';
   const pill = $('#laptopPill');
+  pill.hidden = !!(state.status && cur.user); // it says how your own laptop is; a friend's devices are theirs
   pill.className = 'pill ' + (state.status ? (cur.online ? 'on' : 'off') : '');
-  pill.lastElementChild.textContent = !state.status ? 'No connection'
-    : cur.to === 'phone' ? (cur.online ? 'Notifications on' : 'Notifications off')
-      : `Laptop ${cur.online ? 'online' : 'offline'}`;
+  pill.lastElementChild.textContent = !state.status ? 'No connection' : `Laptop ${cur.online ? 'online' : 'offline'}`;
 }
 
 // ---------- feed ----------
@@ -311,9 +308,10 @@ function itemHtml(item) {
   const mine = (u) => u === state.status?.me.id;
   const dir = incoming
     ? `<span class="dir" data-icon="arrowDown">${mine(item.from_user) ? 'From laptop' : `From ${esc(item.from_name)}`}</span>`
-    : `<span class="dir out" data-icon="arrowUp">${mine(item.to_user) ? 'Sent' : `To ${esc(item.to_name)}${item.to_dev === 'phone' ? '\'s phone' : ''}`}</span>`;
-  const status = incoming || item.to_dev === 'phone' ? ''
-    : item.delivered ? `<span class="status ok">${mine(item.to_user) ? 'On laptop' : 'Delivered'} ✓</span>` : '<span class="status wait">Waiting for laptop</span>';
+    : `<span class="dir out" data-icon="arrowUp">${mine(item.to_user) ? 'Sent' : `To ${esc(item.to_name)}`}</span>`;
+  const status = incoming ? ''
+    : item.delivered ? `<span class="status ok">${mine(item.to_user) ? 'On laptop' : 'Delivered'} ✓</span>`
+      : `<span class="status wait">Waiting${mine(item.to_user) ? ' for laptop' : ''}</span>`;
   const meta = `<div class="meta">${dir}<span>${ago(item.created)}</span>${status}</div>`;
   const del = `<button class="icon-btn" data-act="delete" data-icon="trash" aria-label="Delete"></button>`;
   let body = '';
@@ -397,7 +395,7 @@ function uploadRow(name) {
 function post(target, body, headers, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/send?to=${target.to}&from=phone${target.user ? `&user=${encodeURIComponent(target.user.id)}` : ''}`);
+    xhr.open('POST', `/api/send?from=phone&${target.user ? `user=${encodeURIComponent(target.user.id)}` : 'to=laptop'}`);
     xhr.setRequestHeader('Authorization', `Bearer ${state.token}`);
     for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress && onProgress(e.loaded / e.total);
@@ -414,9 +412,8 @@ function post(target, body, headers, onProgress) {
 }
 
 function deliveredNote(target, data) {
-  if (target.to === 'phone') return data.pushed ? `Sent to ${target.label}` : `Sent. ${target.user.name} has notifications off, they'll see it in Beam`;
   if (!target.user) return data.laptopOnline ? 'Sent to laptop' : 'Saved. Laptop is offline, it\'ll get it later';
-  return data.laptopOnline ? `Sent to ${target.label}` : `Saved. ${target.label} is offline, it'll get it later`;
+  return data.reached ? `Sent to ${target.label}` : `Saved. ${target.label} will get it next time they open Beam`;
 }
 
 async function sendFile(f, target = currentTarget()) {

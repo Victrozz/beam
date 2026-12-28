@@ -14,9 +14,9 @@ Your phone doesn't install anything from a store: Beam on the phone is a web app
 
 **Laptop → phone or friend**
 - Press **Ctrl+Alt+B** (or click the tray icon). The Beam panel opens at the bottom right.
-- Pick who gets it with the buttons under the drop zone: **My phone**, or a friend's **laptop** or **phone**.
+- Pick who gets it with the buttons under the drop zone: **My phone**, or a friend by name. Things for a friend reach both their laptop and their phone.
 - Drop files or folders on it, press **Ctrl+V** to paste a file, screenshot or text, or click the drop zone to browse. Folders are zipped.
-- Or right-click a file → **Send to → My phone (Beam)** / **Diego's laptop (Beam)** / … On Windows 11 that's under *Show more options*.
+- Or right-click a file → **Send to → My phone (Beam)** / **Diego (Beam)** / … On Windows 11 that's under *Show more options*.
 
 **Phone → laptop or friend**
 - In Beam on the phone: **Send** tab → pick who gets it at the top → photos, files, **Paste**, **Text** or **Camera**.
@@ -27,6 +27,7 @@ Your phone doesn't install anything from a store: Beam on the phone is a web app
 
 **Friends**
 - Everyone on your Beam server is a friend. To add someone: Beam → **Settings → Invite a friend** (or the **Invite a friend** button under the drop zone). It copies a link that works once, for 14 days. Send it to them.
+- You only see each other's names, never which devices a friend has or whether they're on.
 - Change your name in **Settings → Your name**.
 - New phone or second laptop? **Settings → Pair a phone → Show code**. A laptop's setup accepts that 6-digit code too ("Already use Beam on another device?").
 
@@ -43,7 +44,7 @@ Your phone doesn't install anything from a store: Beam on the phone is a web app
 | `server/` | Cloudflare Worker: API, accounts and invites (`src/index.js`), push notifications (`src/push.js`), the phone web app and the invite page (`public/`) |
 | `desktop/` | Windows app: `main.js` (tray, hotkey, send queue, receiving, setup), `ui/panel.*` (the panel), `ui/setup.*` (first-run setup), `build/` (installer hooks) |
 
-Every account has its own tokens (one per device, stored hashed). Items are addressed to a person and a device (`laptop` or `phone`) and are deleted from the server 24 hours after they're sent. On the laptop, everything lives in `%LOCALAPPDATA%\Beam`: `config.json` (server + sign-in), `Inbox\` (received files, kept 30 days) and `history.json`. The app itself installs to `%LOCALAPPDATA%\Programs\Beam`, no admin rights needed.
+Every account has its own tokens (one per device, stored hashed). Items are addressed to one of your own devices (`laptop` or `phone`) or to a friend (`any`: every device they have) and are deleted from the server 24 hours after they're sent. On the laptop, everything lives in `%LOCALAPPDATA%\Beam`: `config.json` (server + sign-in), `Inbox\` (received files, kept 30 days) and `history.json`. The app itself installs to `%LOCALAPPDATA%\Programs\Beam`, no admin rights needed.
 
 ## Running your own server
 
@@ -64,7 +65,7 @@ Every account has its own tokens (one per device, stored hashed). Items are addr
 |---|---|
 | **Connected (slow)** in the panel | The network blocks live connections. Beam checks every 20 s instead. |
 | **not notified** on a sent item | That phone has notifications off. Open Beam on the phone → Settings → Turn on. |
-| **waiting** on a sent item, or **Laptop offline** on the phone | Items wait on the server for up to 24 h and arrive when the laptop is back. |
+| **waiting** on a sent item, or **Laptop offline** on the phone | Items wait on the server for up to 24 h and arrive when your friend opens Beam, or your laptop is back. |
 | Laptop **Offline** while the phone works (e.g. on Movistar during football matches) | The ISP is blocking Cloudflare's addresses. Beam (3.1.1+) reaches the server through another Cloudflare address within about 20 s (`desktop/route.js`) and goes back once the block ends. |
 | **Failed · …** on an item | Hover it and click retry. Sends interrupted by shutting down are marked failed too. |
 | Hotkey doesn't work | Another app took it. Change it in Beam → Settings → Shortcut. |
