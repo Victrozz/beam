@@ -3,7 +3,7 @@
   --accent: #5b5fff; --accent-2: #9b5cff; --accent-3: #ff6fb1; --accent-soft: rgba(91, 95, 255, 0.11);
   --ok: #1f9d5c; --warn: #d9821a; --danger: #df3550;
   --card-shadow: 0 0 0 1px rgba(20, 18, 40, 0.07), 0 10px 24px rgba(20, 18, 40, 0.12), 0 2px 6px rgba(20, 18, 40, 0.06);
-  --full-w: 384px; --full-h: 576px; --compact-w: 288px; --compact-h: 176px;
+  --full-w: 384px; --full-h: 612px; --compact-w: 288px; --compact-h: 176px;
   --spring: cubic-bezier(0.34, 1.4, 0.64, 1); --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 @media (prefers-color-scheme: dark) {
@@ -111,8 +111,14 @@ kbd { font: 600 11px/1 "Segoe UI Variable Text", "Segoe UI", sans-serif; padding
 .drop[data-state="busy"] .ring circle { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Closes the small drop box without opening the panel (a click anywhere else on it does). */
+.mini-close { position: absolute; top: 9px; right: 9px; z-index: 3; width: 24px; height: 24px; border-radius: 50%; display: none; place-items: center; color: #fff; background: rgba(255, 255, 255, 0.2); transition: background 0.15s; }
+.compact .mini-close { display: grid; }
+.mini-close:hover { background: rgba(255, 255, 255, 0.38); }
+.mini-close svg { width: 13px; height: 13px; stroke-width: 2.6; }
+
 /* ---------- recent list ---------- */
-.recent { position: absolute; top: 266px; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; transition: opacity 0.2s; }
+.recent { position: absolute; top: calc(236px + var(--targets-h, 47px)); left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; transition: opacity 0.2s; }
 .compact .recent { opacity: 0; pointer-events: none; }
 .recent-head { display: flex; align-items: center; justify-content: space-between; padding: 0 14px 0 18px; height: 34px; font-weight: 600; font-size: 12.5px; color: var(--muted); }
 .seg { display: flex; background: var(--surface-2); padding: 2px; border-radius: 8px; }
@@ -169,7 +175,7 @@ kbd { font: 600 11px/1 "Segoe UI Variable Text", "Segoe UI", sans-serif; padding
 .sec { background: var(--surface-2); border-radius: 13px; padding: 4px 12px; margin-bottom: 12px; }
 .sec-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 9px 0 3px; }
 .srow { display: flex; align-items: center; gap: 12px; padding: 9px 0; min-height: 46px; }
-.srow + .srow, .code-box + .srow, #friendRows .srow, #friendRows + .srow { border-top: 1px solid var(--line); }
+.srow + .srow, .code-box + .srow, #addRows:not(:empty) + .srow { border-top: 1px solid var(--line); }
 .srow-text { flex: 1; min-width: 0; }
 .t { font-weight: 600; }
 .s { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
@@ -194,8 +200,6 @@ kbd { font: 600 11px/1 "Segoe UI Variable Text", "Segoe UI", sans-serif; padding
   padding: 7px 10px; box-shadow: 0 0 0 1px var(--line); user-select: text; -webkit-user-select: text; }
 .name-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .srow .pbtn + .pbtn { margin-left: -6px; }
-#settingsBtn { position: relative; }
-#settingsBtn.dot::after { content: ""; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
 .person { padding: 10px 0; }
 .person + .person { border-top: 1px solid var(--line); }
 .person-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
@@ -222,9 +226,13 @@ kbd { font: 600 11px/1 "Segoe UI Variable Text", "Segoe UI", sans-serif; padding
 @media (prefers-reduced-motion: reduce) { .aurora i, .orb { animation: none !important; } }
 
 /* ---------- who gets it ---------- */
-.targets { position: absolute; top: 228px; left: 0; right: 0; height: 30px; display: flex; gap: 6px; padding: 0 12px; overflow-x: auto; scrollbar-width: none;
-  transition: opacity 0.2s; }
-.targets::-webkit-scrollbar { display: none; }
+/* Your devices on the left, your friends on the right. Friends take the lines they need (three, then they scroll), and
+   panel.js passes the height on so the recent list starts below. */
+.targets { position: absolute; top: 229px; left: 14px; right: 12px; display: flex; transition: opacity 0.2s; }
+.tgroup + .tgroup { flex: 1; min-width: 0; margin-left: 12px; padding-left: 12px; border-left: 1px solid var(--line); }
+.tgroup-t { font-size: 10.5px; font-weight: 700; letter-spacing: 0.03em; color: var(--muted); padding: 0 2px 5px; white-space: nowrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 96px; overflow-y: auto; }
+.chip b { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 10.5px; line-height: 16px; text-align: center; }
 .compact .targets { opacity: 0; pointer-events: none; }
 .chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
   background: var(--surface-2); color: var(--text); transition: background 0.15s, color 0.15s, transform 0.1s; }

@@ -112,7 +112,7 @@ function pushState() {
 
 // ---------- panel window ----------
 const MARGIN = 18;           // transparent room around the card for its shadow
-const FULL = { w: 384, h: 576 };
+const FULL = { w: 384, h: 612 };
 const COMPACT = { w: 288, h: 176 };
 let win;
 let mode = 'hidden';         // hidden | full | compact
@@ -520,7 +520,7 @@ function notifyReceived(entry) {
 function notifyRequest(p) {
   if (!config.notify || !Notification.isSupported()) return;
   const n = new Notification({ title: t('Friend request from {name}', { name: p.name }), body: t('Click to answer in Beam'), icon: path.join(ASSETS, 'app.png') });
-  n.on('click', () => showPanel('full').then(() => send('ui', { type: 'settings' })));
+  n.on('click', () => showPanel('full').then(() => send('ui', { type: 'friends' })));
   n.show();
 }
 

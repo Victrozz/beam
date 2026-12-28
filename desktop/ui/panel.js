@@ -158,8 +158,8 @@ beam.onUi((m) => {
     card.classList.remove('shown');
   } else if (m.type === 'blur') {
     if (!dialogOpen && !recording) collapse();
-  } else if (m.type === 'settings') {
-    $('#settingsBtn').click();
+  } else if (m.type === 'friends') {
+    openSheet('#friendsSheet');
   } else if (m.type === 'received') {
     setTimeout(() => highlight(m.id, false), 50);
   }
@@ -206,23 +206,24 @@ function render() {
 // ---------- who gets it ----------
 let lastTargetsKey = '';
 function renderTargets() {
-  const key = JSON.stringify([S.target, S.targets]);
+  const asking = (S.status.people || []).filter((p) => p.state === 'received').length; // requests waiting for an answer
+  const key = JSON.stringify([S.target, S.targets, asking]);
   if (key === lastTargetsKey) return;
   lastTargetsKey = key;
-  const box = $('#targets');
-  box.innerHTML = S.targets.map((x) => `<button class="chip${x.key === S.target ? ' on' : ''}" data-key="${esc(x.key)}"
+  const chip = (x) => `<button class="chip${x.key === S.target ? ' on' : ''}" data-key="${esc(x.key)}"
     title="${esc(x.user ? t('Send to {to}', { to: x.label }) : t(x.online ? 'Notifications on' : 'Notifications off'))}">
-    <span data-icon="${x.user ? 'user' : 'phone'}"></span>${esc(x.label)}${x.user ? '' : `<i class="${x.online ? 'on' : ''}"></i>`}</button>`).join('')
-    + (S.targets.length < 2 ? '<button class="chip add" id="inviteChip"><span data-icon="plus"></span>' + t('Invite a friend') + '</button>' : '');
-  paintIcons(box);
+    <span data-icon="${x.user ? 'user' : 'phone'}"></span>${esc(x.label)}${x.user ? '' : `<i class="${x.online ? 'on' : ''}"></i>`}</button>`;
+  $('#myTargets').innerHTML = S.targets.filter((x) => !x.user).map(chip).join('');
+  $('#friendTargets').innerHTML = S.targets.filter((x) => x.user).map(chip).join('')
+    + `<button class="chip add" id="addChip"><span data-icon="plus"></span>${t('Add friends')}${asking ? `<b>${asking}</b>` : ''}</button>`;
+  paintIcons($('#targets'));
+  card.style.setProperty('--targets-h', `${$('#targets').offsetHeight}px`);
 }
 $('#targets').addEventListener('click', async (e) => {
-  if (e.target.closest('#inviteChip')) return makeInvite(true);
+  if (e.target.closest('#addChip')) return openSheet('#friendsSheet');
   const chip = e.target.closest('[data-key]');
   if (chip) await beam.setTarget(chip.dataset.key);
 });
-// A mouse wheel scrolls the chips sideways.
-$('#targets').addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); e.currentTarget.scrollLeft += e.deltaY; } }, { passive: false });
 
 function renderList() {
   const items = S.history.filter((h) => filter === 'all' || h.dir === filter);
@@ -353,7 +354,7 @@ drop.addEventListener('click', async () => {
 window.addEventListener('keydown', async (e) => {
   if (recording) return recordKey(e);
   if (e.target.closest?.('input')) return; // typing your name: Ctrl+V pastes text, Esc is the field's
-  if (e.key === 'Escape') { if ($('#sheet').classList.contains('open')) closeSheet(); else beam.hide(); return; }
+  if (e.key === 'Escape') { if (document.querySelector('.sheet.open')) closeSheet(); else beam.hide(); return; }
   if (e.ctrlKey && (e.key === 'v' || e.key === 'V')) {
     e.preventDefault();
     const r = await beam.paste();
@@ -362,12 +363,16 @@ window.addEventListener('keydown', async (e) => {
 }, true);
 
 // ---------- header & settings ----------
-$('#closeBtn').onclick = () => beam.hide();
-$('#settingsBtn').onclick = () => { $('#sheet').classList.add('open'); $('#sheet').setAttribute('aria-hidden', 'false'); };
-$('#backBtn').onclick = closeSheet;
+$('#closeBtn').onclick = $('#miniClose').onclick = () => beam.hide();
+$('#settingsBtn').onclick = () => openSheet('#sheet');
+for (const b of document.querySelectorAll('[data-close-sheet]')) b.onclick = closeSheet;
+function openSheet(id) {
+  closeSheet();
+  $(id).classList.add('open');
+  $(id).setAttribute('aria-hidden', 'false');
+}
 function closeSheet() {
-  $('#sheet').classList.remove('open');
-  $('#sheet').setAttribute('aria-hidden', 'true');
+  for (const s of document.querySelectorAll('.sheet')) { s.classList.remove('open'); s.setAttribute('aria-hidden', 'true'); }
   stopRecording();
 }
 
@@ -390,28 +395,32 @@ function renderSettings() {
   renderPeople();
 }
 
-// Everyone on Beam: requests to answer first, then friends, then the rest.
+// ---------- friends page ----------
+// Everyone on Beam, by where you stand with them.
 const STANDING = {
   received: { sub: 'Wants to be friends', acts: [['yes', 'Accept', ''], ['no', 'No', 'ghost']] },
   friend: { sub: '', acts: [['remove', 'Remove', 'ghost']] },
   sent: { sub: 'Request sent', acts: [['no', 'Cancel', 'ghost']] },
-  none: { sub: 'Not friends yet', acts: [['yes', 'Add', '']] },
+  none: { sub: '', acts: [['yes', 'Add', '']] },
 };
 let lastFriendsKey = '';
 function renderFriends() {
   const people = S.status.people || [];
-  $('#settingsBtn').classList.toggle('dot', people.some((p) => p.state === 'received'));
   const key = JSON.stringify(people);
   if (key === lastFriendsKey) return; // redrawing would undo a "Sure?"
   lastFriendsKey = key;
-  const order = Object.keys(STANDING);
-  $('#friendRows').innerHTML = [...people].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)).map((p) => {
+  const rows = (...states) => people.filter((p) => states.includes(p.state)).map((p) => {
     const { sub, acts } = STANDING[p.state];
     return `<div class="srow" data-id="${esc(p.id)}"><div class="srow-text"><div class="t">${esc(p.name)}</div>${sub ? `<div class="s">${t(sub)}</div>` : ''}</div>
       ${acts.map(([act, label, cls]) => `<button class="pbtn ${cls}" data-friend="${act}">${t(label)}</button>`).join('')}</div>`;
   }).join('');
+  $('#askRows').innerHTML = rows('received');
+  $('#addRows').innerHTML = rows('none', 'sent') || (people.length ? `<div class="srow"><div class="s">${t('Everyone else on Beam is already here')}</div></div>` : '');
+  $('#friendRows').innerHTML = rows('friend');
+  $('#askSec').hidden = !$('#askRows').innerHTML;
+  $('#friendSec').hidden = !$('#friendRows').innerHTML;
 }
-$('#friendRows').addEventListener('click', async (e) => {
+$('#friendLists').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-friend]');
   if (!b) return;
   const act = b.dataset.friend;
@@ -478,18 +487,17 @@ $('#updateBtn').onclick = () => (S.settings.update.state === 'ready' ? beam.inst
 
 const cleanError = (e) => tError(String(e.message || e).replace(/^Error invoking remote method '[\w:-]+': (Error: )?/, ''));
 
-async function makeInvite(fromChip) {
+async function makeInvite() {
   try {
     const inv = await beam.invite();
     $('#inviteUrl').textContent = inv.url;
     $('#inviteBox').hidden = false;
     toast(t('Invite link copied. Send it to your friend'));
-    if (fromChip) { $('#sheet').classList.add('open'); $('#sheet').setAttribute('aria-hidden', 'false'); }
   } catch (e) {
     toast(cleanError(e));
   }
 }
-$('#inviteBtn').onclick = () => makeInvite(false);
+$('#inviteBtn').onclick = makeInvite;
 $('#inviteUrl').onclick = () => { beam.copyText($('#inviteUrl').textContent); toast(t('Copied')); };
 
 $('#nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { e.stopPropagation(); e.target.value = S.me?.name || ''; e.target.blur(); } });

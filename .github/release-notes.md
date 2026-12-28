@@ -2,4 +2,4 @@
 
 If Windows says *"Windows protected your PC"*, click **More info → Run anyway**. Beam is a small free app without a paid code-signing certificate.
 
-New in this version: Beam is in Spanish, with a switch to English in Settings. Friend requests: not everyone on Beam is your friend automatically anymore, and Settings lists who is on Beam so you can add, accept or remove people, on the laptop or the phone. Connecting a phone now guides you to Safari on iPhone and asks you to turn on notifications. Installed copies update themselves.
+New in this version: your devices and your friends are in separate groups, and friends end in **+ Add friends**, where you add people, answer requests and invite. The small drop box has an x to close it. Installed copies update themselves.

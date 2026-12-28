@@ -26,10 +26,10 @@ Your phone doesn't install anything from a store: Beam on the phone is a web app
 - You get a notification saying who it's from. Text is copied to the clipboard automatically. Files stay in Beam until you **drag them out**, **Copy** them (then Ctrl+V anywhere), **Save to Downloads** or **Open** them.
 
 **Friends**
-- You can send things to your friends: whoever invited you, the people you invited, and anyone who accepts your friend request. To bring in someone new: Beam → **Settings → Invite a friend** (or the **Invite a friend** button under the drop zone). It copies a link that works once, for 14 days. Send it to them.
+- You can send things to your friends: whoever invited you, the people you invited, and anyone who accepts your friend request. To bring in someone new: **+ Add friends**, at the end of your friends → **Invite a friend**. It copies a link that works once, for 14 days. Send it to them.
 - You only see each other's names, never which devices a friend has or whether they're on.
-- **Settings** lists everyone on your Beam server. **Add** sends a friend request, which they accept or not, on the laptop or the phone. **Remove** works both ways: neither can send to the other.
-- Whoever runs the server also gets **Settings → Friends manager**: who is friends with whom, to connect or disconnect any two without a request.
+- **+ Add friends** also lists everyone on your Beam server. **Add** sends a friend request, which they accept or not, on the laptop or the phone. **Remove** works both ways: neither can send to the other.
+- Whoever runs the server also gets the **Friends manager** there, on the laptop: who is friends with whom, to connect or disconnect any two without a request.
 - Change your name in **Settings → Your name**, and the language in **Settings → Language**: Spanish or English, for your laptop and your phone at once. New accounts start in Spanish.
 - New phone or second laptop? **Settings → Pair a phone → Show code**. A laptop's setup accepts that 6-digit code too ("Already use Beam on another device?").
 
@@ -53,7 +53,7 @@ Every account has its own tokens (one per device, stored hashed). Items are addr
 1. `cd server`, `npm install`, then `npx wrangler deploy`.
 2. Set a long random key: `npx wrangler secret put TOKEN`. That key is the first account (yours). Optionally deploy once with `--var OWNER_NAME:YourName` to name it.
 3. In `desktop/package.json` set `beamServer` to your worker's URL, and in `server/public/join.js` point `DOWNLOAD` at your own releases.
-4. Build and install on your laptop: `powershell -ExecutionPolicy Bypass -File desktop\install.ps1`. In setup, paste your `TOKEN` as the invite to sign in as the owner. Then invite friends from Settings.
+4. Build and install on your laptop: `powershell -ExecutionPolicy Bypass -File desktop\install.ps1`. In setup, paste your `TOKEN` as the invite to sign in as the owner. Then invite friends from **+ Add friends**.
 
 ## Releasing
 

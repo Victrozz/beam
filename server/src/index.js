@@ -29,8 +29,8 @@ const sha256 = async (s) => hex(new Uint8Array(await crypto.subtle.digest('SHA-2
 const inviteCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => INVITE_ABC[b % 32]).join('');
 const cleanInvite = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const PUSH = {
-  es: { laptop: 'Desde tu portátil', from: n => `De ${n}`, items: n => `${n} cosas`, test: 'Las notificaciones funcionan 🎉', ask: n => `Solicitud de amistad de ${n}`, answer: 'Responde en Beam → Ajustes' },
-  en: { laptop: 'From your laptop', from: n => `From ${n}`, items: n => `${n} items`, test: 'Notifications work 🎉', ask: n => `Friend request from ${n}`, answer: 'Answer in Beam → Settings' },
+  es: { laptop: 'Desde tu portátil', from: n => `De ${n}`, items: n => `${n} cosas`, test: 'Las notificaciones funcionan 🎉', ask: n => `Solicitud de amistad de ${n}`, answer: 'Toca para responder' },
+  en: { laptop: 'From your laptop', from: n => `From ${n}`, items: n => `${n} items`, test: 'Notifications work 🎉', ask: n => `Friend request from ${n}`, answer: 'Tap to answer' },
 };
 const cleanName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40);
 
@@ -335,7 +335,7 @@ export class Hub extends DurableObject {
     if (state === 'none') this.sql.exec('INSERT INTO requests (a, b, created) VALUES (?, ?, ?)', me.id, id, Date.now());
     if (state === 'received' || state === 'none') this.friendsChanged(me.id, id);
     const say = PUSH[this.account(id).lang];
-    if (state === 'none') await this.pushTo(id, { title: say.ask(me.name), body: say.answer, tab: 'settings' }, origin);
+    if (state === 'none') await this.pushTo(id, { title: say.ask(me.name), body: say.answer, tab: 'friends' }, origin);
     return json({ state: state === 'received' || state === 'friend' ? 'friend' : 'sent' });
   }
 

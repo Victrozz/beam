@@ -2,7 +2,8 @@
 // this holds the Spanish for it, by the English text: used by the panel, the setup window and main.js.
 const ES = {
   // panel
-  'Settings': 'Ajustes', 'Close (Esc)': 'Cerrar (Esc)', 'Close': 'Cerrar', 'Back': 'Atrás', 'Who gets what you drop': 'Quién recibe lo que sueltes',
+  'Settings': 'Ajustes', 'Close (Esc)': 'Cerrar (Esc)', 'Close': 'Cerrar', 'Back': 'Atrás',
+  'My devices': 'Mis dispositivos', 'Friends': 'Amigos', 'Add friends': 'Añadir amigos', 'Requests': 'Solicitudes', 'Your friends': 'Tus amigos', 'Everyone else on Beam is already here': 'Ya tienes aquí a toda la gente de Beam',
   'Connected': 'Conectado', 'Connected (slow)': 'Conectado (lento)', 'Connecting…': 'Conectando…', 'Offline': 'Sin conexión',
   'This network blocks live connections; checking every 20 s instead': 'Esta red bloquea la conexión en directo; se comprueba cada 20 s',
   'Drop to send': 'Suelta para enviar', 'to {to}': 'a {to}', 'to paste · click to browse': 'para pegar · clic para buscar', 'Release to send': 'Suelta para enviar',
@@ -20,12 +21,12 @@ const ES = {
   'Show in folder': 'Ver en la carpeta', 'Delete': 'Eliminar', 'Double-click to copy': 'Doble clic para copiar', 'Double-click to open · drag it anywhere': 'Doble clic para abrir · arrástralo donde quieras',
   'Clipboard is empty': 'El portapapeles está vacío',
   // settings
-  'You &amp; friends': 'Tú y tus amigos', 'Your name': 'Tu nombre', 'What everyone on Beam sees': 'Lo que ven todos en Beam',
+  'Your name': 'Tu nombre', 'What everyone on Beam sees': 'Lo que ven todos en Beam',
   'For someone who doesn\'t have Beam yet': 'Para quien aún no tiene Beam', 'Get link': 'Crear enlace', 'Copied. Send it to them; it works once, for 14 days.': 'Copiado. Envíaselo; sirve una vez, durante 14 días.',
   'Invite link copied. Send it to your friend': 'Enlace copiado. Envíaselo a tu amigo', 'Copied': 'Copiado',
   'Friends manager': 'Gestor de amigos', 'Who is friends with whom. Click a name to connect or disconnect them, no request needed. Only you can do this.': 'Quién es amigo de quién. Haz clic en un nombre para conectarlos o separarlos, sin solicitud. Solo puedes hacerlo tú.',
   'You': 'Tú', 'Friends. Click to disconnect': 'Son amigos. Clic para separarlos', 'Not friends. Click to connect': 'No son amigos. Clic para conectarlos',
-  'Wants to be friends': 'Quiere que seáis amigos', 'Request sent': 'Solicitud enviada', 'Not friends yet': 'Aún no sois amigos', 'Accept': 'Aceptar', 'No': 'No', 'Cancel': 'Cancelar', 'Add': 'Añadir', 'Sure?': '¿Seguro?',
+  'Wants to be friends': 'Quiere que seáis amigos', 'Request sent': 'Solicitud enviada', 'Accept': 'Aceptar', 'No': 'No', 'Cancel': 'Cancelar', 'Add': 'Añadir', 'Sure?': '¿Seguro?',
   'You and {name} are friends now': '{name} y tú ya sois amigos', 'Request sent to {name}': 'Solicitud enviada a {name}', '{name} removed': 'Has quitado a {name}',
   'Your phone': 'Tu móvil', 'Pair a phone': 'Conectar un móvil', 'Or another laptop of yours': 'U otro portátil tuyo', 'Show code': 'Ver código',
   'Scan with the phone\'s camera, then type': 'Escanéalo con la cámara del móvil y escribe', 'Valid for 10:00': 'Vale 10:00', 'in Beam on the phone · {left}': 'en Beam en el móvil · {left}', 'Expired': 'Caducado',
@@ -74,7 +75,7 @@ const ES = {
   'Type this code: <span class="digits" id="code">--- ---</span>': 'Escribe este código: <span class="digits" id="code">--- ---</span>', 'Tap <b>Turn on notifications</b> when the phone asks. Without them you won\'t know when something arrives.': 'Toca <b>Activar notificaciones</b> cuando te lo pida el móvil. Sin ellas no sabrás cuándo te llega algo.',
   '<span class="spin"></span>Waiting for your phone…': '<span class="spin"></span>Esperando a tu móvil…', 'Skip for now': 'Ahora no', 'Phone connected, notifications on': 'Móvil conectado, con notificaciones', 'Phone connected. Now turn on notifications on the phone': 'Móvil conectado. Ahora activa las notificaciones en el móvil',
   'You\'re all set': 'Todo listo', 'You\'re all set, {name}': 'Todo listo, {name}', 'Press {keys} any time, or click Beam by the clock.': 'Pulsa {keys} cuando quieras o haz clic en Beam junto al reloj.',
-  'Invite more friends': 'Invita a más amigos', 'Beam → Settings → Invite a friend makes a link like the one you got.': 'Beam → Ajustes → Invitar a un amigo crea un enlace como el tuyo.', 'Phone later?': '¿El móvil, más tarde?', 'Beam → Settings → Pair a phone shows this QR code again.': 'Beam → Ajustes → Conectar un móvil vuelve a mostrar este código QR.',
+  'Invite more friends': 'Invita a más amigos', 'In Beam, <b>+ Add friends</b> has a link like the one you got.': 'En Beam, <b>+ Añadir amigos</b> tiene un enlace como el tuyo.', 'Phone later?': '¿El móvil, más tarde?', 'Beam → Settings → Pair a phone shows this QR code again.': 'Beam → Ajustes → Conectar un móvil vuelve a mostrar este código QR.',
   'Invited by <b>{name}</b>': 'Te invita <b>{name}</b>', 'Pairing code. This laptop joins your Beam account': 'Código de conexión. Este portátil se une a tu cuenta de Beam', 'Server key. This laptop signs in as the owner': 'Clave del servidor. Este portátil entra como dueño', 'Signing in…': 'Entrando…', 'Setting you up…': 'Preparándolo todo…',
 };
 

@@ -28,6 +28,7 @@ const ICONS = {
   unlink: P('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'),
   globe: P('<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 4 10 15 15 0 0 1-4 10 15 15 0 0 1-4-10 15 15 0 0 1 4-10z"/>'),
   alert: P('<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>'),
+  plus: P('<path d="M12 5v14M5 12h14"/>'),
   user: P('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
   phone: P('<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>'),
 };
@@ -43,7 +44,8 @@ const state = {
   items: [],
   blobs: new Map(), // id -> { blob, url } so Save opens the share sheet instantly (iOS needs the tap)
   highlight: new URLSearchParams(location.search).get('item'),
-  tab: new URLSearchParams(location.search).get('item') ? 'inbox' : new URLSearchParams(location.search).get('tab') === 'settings' ? 'settings' : 'send',
+  tab: new URLSearchParams(location.search).get('item') ? 'inbox' : 'send',
+  openFriends: new URLSearchParams(location.search).get('tab') === 'friends', // tapped a friend request's notification
   filter: 'all',
   lastSeen: Number(load('beam.lastSeen') || 0),
   skipInstall: false,
@@ -116,6 +118,7 @@ function route() {
   }
   showScreen('main');
   setTab(state.tab);
+  if (state.openFriends) { state.openFriends = false; history.replaceState(null, '', '/'); openFriends(); }
   refresh();
   setupNotifications();
 }
@@ -224,24 +227,34 @@ function renderStatus() {
 }
 
 // ---------- friends ----------
-// Everyone on Beam: requests to answer first, then friends, then the rest.
+// Everyone on Beam, by where you stand with them. Opened from "+ Add friends" and from a request's notification.
 const STANDING = {
   received: { sub: 'Wants to be friends', acts: [['yes', 'Accept', 'primary'], ['no', 'No', 'ghost']] },
   friend: { sub: '', acts: [['remove', 'Remove', 'ghost']] },
   sent: { sub: 'Request sent', acts: [['no', 'Cancel', 'ghost']] },
-  none: { sub: 'Not friends yet', acts: [['yes', 'Add', '']] },
+  none: { sub: '', acts: [['yes', 'Add', '']] },
 };
+const asking = () => (state.status?.people || []).filter((p) => p.state === 'received').length; // requests waiting for an answer
 function renderPeople() {
   const people = state.status.people;
-  const asking = people.filter((p) => p.state === 'received').length;
-  $('#askBadge').hidden = !asking;
-  $('#askBadge').textContent = asking;
-  const order = Object.keys(STANDING);
-  $('#people').innerHTML = [...people].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)).map((p) => {
-    const { sub, acts } = STANDING[p.state];
-    return `<div class="row" data-id="${esc(p.id)}"><div class="row-main"><div>${esc(p.name)}</div>${sub ? `<div class="row-sub">${t(sub)}</div>` : ''}</div>
-      ${acts.map(([act, label, cls]) => `<button class="btn small ${cls}" data-friend="${act}">${t(label)}</button>`).join('')}</div>`;
-  }).join('') || `<div class="row"><div class="row-main"><div class="row-sub">${t('Nobody else yet. Invite someone from Beam on your laptop')}</div></div></div>`;
+  $('#askBadge').hidden = !asking();
+  $('#askBadge').textContent = asking();
+  const group = (title, states, empty) => {
+    const rows = people.filter((p) => states.includes(p.state)).map((p) => {
+      const { sub, acts } = STANDING[p.state];
+      return `<div class="row" data-id="${esc(p.id)}"><div class="row-main"><div>${esc(p.name)}</div>${sub ? `<div class="row-sub">${t(sub)}</div>` : ''}</div>
+        ${acts.map(([act, label, cls]) => `<button class="btn small ${cls}" data-friend="${act}">${t(label)}</button>`).join('')}</div>`;
+    }).join('') || (empty ? `<div class="row"><div class="row-main"><div class="row-sub">${t(empty)}</div></div></div>` : '');
+    return rows && `<h2 class="group-title">${t(title)}</h2><div class="group">${rows}</div>`;
+  };
+  $('#people').innerHTML = group('Requests', ['received'])
+    + group('Add friends', ['none', 'sent'], people.length ? 'Everyone else on Beam is already here' : 'Nobody else yet. Invite someone from Beam on your laptop')
+    + group('Your friends', ['friend']);
+}
+function openFriends() {
+  setTab('send');
+  $('#friendsSheet').hidden = false;
+  refreshStatus();
 }
 async function answerFriend(btn) {
   const act = btn.dataset.friend;
@@ -273,11 +286,12 @@ function currentTarget() {
 function renderTargets() {
   const list = targets();
   const cur = currentTarget();
-  const box = $('#targets');
-  box.hidden = list.length < 2;
-  box.innerHTML = list.map((x) => `<button class="target${x.key === cur.key ? ' on' : ''}" data-key="${esc(x.key)}">
-    <span data-icon="${x.user ? 'user' : 'laptop'}"></span><span>${esc(x.label)}</span>${x.user ? '' : `<i class="${x.online ? 'on' : ''}"></i>`}</button>`).join('');
-  paintIcons(box);
+  const chip = (x) => `<button class="target${x.key === cur.key ? ' on' : ''}" data-key="${esc(x.key)}">
+    <span data-icon="${x.user ? 'user' : 'laptop'}"></span><span>${esc(x.label)}</span>${x.user ? '' : `<i class="${x.online ? 'on' : ''}"></i>`}</button>`;
+  $('#myTargets').innerHTML = list.filter((x) => !x.user).map(chip).join('');
+  $('#friendTargets').innerHTML = list.filter((x) => x.user).map(chip).join('')
+    + `<button class="target add" id="addFriends"><span data-icon="plus"></span><span>${t('Add friends')}</span>${asking() ? `<b>${asking()}</b>` : ''}</button>`;
+  paintIcons($('#targets'));
   $('#heroTitle').textContent = cur.user ? t('Send to {to}', { to: cur.label }) : t('Send to laptop');
   const pill = $('#laptopPill');
   pill.hidden = !!(state.status && cur.user); // it says how your own laptop is; a friend's devices are theirs
@@ -547,6 +561,7 @@ $('#langSeg').addEventListener('click', async (e) => {
   }
 });
 $('#targets').addEventListener('click', (e) => {
+  if (e.target.closest('#addFriends')) return openFriends();
   const b = e.target.closest('[data-key]');
   if (!b) return;
   state.target = b.dataset.key;
@@ -621,6 +636,7 @@ $('#testBtn').onclick = async () => {
     toast(e.message);
   }
 };
+$('#friendsClose').onclick = () => { $('#friendsSheet').hidden = true; };
 $('#guideBtn').onclick = () => { $('#guide').hidden = false; };
 $('#guideClose').onclick = () => { $('#guide').hidden = true; };
 $('#copyLinkBtn').onclick = () => {
@@ -636,7 +652,7 @@ setInterval(refreshStatus, 20000);
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js');
   navigator.serviceWorker.addEventListener('message', (e) => {
-    if (e.data?.type === 'open' && e.data.tab) { setTab(e.data.tab); refreshStatus(); }
+    if (e.data?.type === 'open' && e.data.tab === 'friends') openFriends();
     else if (e.data?.type === 'open') { state.highlight = e.data.id; setTab('inbox'); }
     refresh();
   });

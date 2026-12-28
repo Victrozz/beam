@@ -31,7 +31,12 @@
       </div>
     </section>
 
-    <section class="targets" id="targets" title="Who gets what you drop"></section>
+    <button class="mini-close" id="miniClose" title="Close" data-icon="x"></button>
+
+    <section class="targets" id="targets">
+      <div class="tgroup"><div class="tgroup-t">My devices</div><div class="chips" id="myTargets"></div></div>
+      <div class="tgroup"><div class="tgroup-t">Friends</div><div class="chips" id="friendTargets"></div></div>
+    </section>
 
     <section class="recent">
       <div class="recent-head">
@@ -47,31 +52,16 @@
 
     <section class="sheet" id="sheet" aria-hidden="true">
       <div class="sheet-head">
-        <button class="icon-btn" id="backBtn" data-icon="back" title="Back"></button>
+        <button class="icon-btn" data-close-sheet data-icon="back" title="Back"></button>
         <span>Settings</span>
       </div>
       <div class="sheet-body">
         <div class="sec">
-          <div class="sec-title">You &amp; friends</div>
+          <div class="sec-title">You</div>
           <div class="srow">
             <div class="srow-text"><div class="t">Your name</div><div class="s">What everyone on Beam sees</div></div>
             <input class="name-input" id="nameInput" maxlength="40" spellcheck="false">
           </div>
-          <div id="friendRows"></div>
-          <div class="srow">
-            <div class="srow-text"><div class="t">Invite a friend</div><div class="s">For someone who doesn't have Beam yet</div></div>
-            <button class="pbtn" id="inviteBtn">Get link</button>
-          </div>
-          <div class="invite-box" id="inviteBox" hidden>
-            <div class="invite-url" id="inviteUrl"></div>
-            <div class="s">Copied. Send it to them; it works once, for 14 days.</div>
-          </div>
-        </div>
-
-        <div class="sec" id="peopleSec" hidden>
-          <div class="sec-title">Friends manager</div>
-          <div class="s">Who is friends with whom. Click a name to connect or disconnect them, no request needed. Only you can do this.</div>
-          <div id="peopleRows"></div>
         </div>
 
         <div class="sec">
@@ -145,6 +135,40 @@
         <div class="sheet-foot">
           <span id="serverText"></span>
           <button class="pbtn ghost" id="quitBtn">Quit Beam</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="sheet" id="friendsSheet" aria-hidden="true">
+      <div class="sheet-head">
+        <button class="icon-btn" data-close-sheet data-icon="back" title="Back"></button>
+        <span>Friends</span>
+      </div>
+      <div class="sheet-body" id="friendLists">
+        <div class="sec" id="askSec" hidden>
+          <div class="sec-title">Requests</div>
+          <div id="askRows"></div>
+        </div>
+        <div class="sec">
+          <div class="sec-title">Add friends</div>
+          <div id="addRows"></div>
+          <div class="srow">
+            <div class="srow-text"><div class="t">Invite a friend</div><div class="s">For someone who doesn't have Beam yet</div></div>
+            <button class="pbtn" id="inviteBtn">Get link</button>
+          </div>
+          <div class="invite-box" id="inviteBox" hidden>
+            <div class="invite-url" id="inviteUrl"></div>
+            <div class="s">Copied. Send it to them; it works once, for 14 days.</div>
+          </div>
+        </div>
+        <div class="sec" id="friendSec" hidden>
+          <div class="sec-title">Your friends</div>
+          <div id="friendRows"></div>
+        </div>
+        <div class="sec" id="peopleSec" hidden>
+          <div class="sec-title">Friends manager</div>
+          <div class="s">Who is friends with whom. Click a name to connect or disconnect them, no request needed. Only you can do this.</div>
+          <div id="peopleRows"></div>
         </div>
       </div>
     </section>

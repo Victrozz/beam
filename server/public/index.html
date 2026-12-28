@@ -107,7 +107,12 @@
           <span class="pill" id="laptopPill"><i></i><span>Checking…</span></span>
         </header>
 
-        <div class="targets" id="targets" hidden></div>
+        <div id="targets">
+          <h2 class="targets-t">My devices</h2>
+          <div class="targets" id="myTargets"></div>
+          <h2 class="targets-t">Friends</h2>
+          <div class="targets" id="friendTargets"></div>
+        </div>
 
         <label class="hero">
           <div class="aurora"><i></i><i></i><i></i></div>
@@ -176,9 +181,6 @@
           </div>
         </div>
 
-        <h2 class="group-title">Friends</h2>
-        <div class="group" id="people"></div>
-
         <h2 class="group-title">Laptop</h2>
         <div class="group">
           <div class="row">
@@ -196,8 +198,8 @@
 
     <nav class="tabbar">
       <button data-tab="inbox"><span class="tb-ico" data-icon="inbox"></span><span>Inbox</span><b class="badge" id="badge" hidden></b></button>
-      <button data-tab="send" class="on"><span class="tb-ico" data-icon="send"></span><span>Send</span></button>
-      <button data-tab="settings"><span class="tb-ico" data-icon="gear"></span><span>Settings</span><b class="badge" id="askBadge" hidden></b></button>
+      <button data-tab="send" class="on"><span class="tb-ico" data-icon="send"></span><span>Send</span><b class="badge" id="askBadge" hidden></b></button>
+      <button data-tab="settings"><span class="tb-ico" data-icon="gear"></span><span>Settings</span></button>
     </nav>
   </section>
 
@@ -208,6 +210,15 @@
     <div class="viewer-bar">
       <button class="btn primary" id="viewerSave"><span data-icon="download"></span>Save / Share</button>
     </div>
+  </div>
+
+  <!-- Friends: requests, who you can add, who you have -->
+  <div class="sheet" id="friendsSheet" hidden>
+    <div class="sheet-head">
+      <h2>Friends</h2>
+      <button class="btn small ghost" id="friendsClose">Done</button>
+    </div>
+    <div class="sheet-body" id="people"></div>
   </div>
 
   <!-- Share-button guide -->
