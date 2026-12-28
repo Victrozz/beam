@@ -1,9 +1,12 @@
 // End-to-end check of accounts, invites, pairing and sending between friends.
 // Run against `npx wrangler dev` (uses TOKEN from .dev.vars): node test/friends.test.mjs [http://127.0.0.1:8787]
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8787';
-const OWNER = readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8').match(/^TOKEN=(.*)$/m)[1].trim();
+const VARS = readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8');
+const OWNER = VARS.match(/^TOKEN=(.*)$/m)[1].trim();
+const RELEASES = VARS.match(/^RELEASES=(.*)$/m)?.[1].trim(); // a local address: this test then plays GitHub there
 
 let failed = 0;
 function check(what, ok, extra = '') {
@@ -182,6 +185,33 @@ const s5 = await call(`/api/send?user=${diego.id}&from=phone`, { token: OWNER, m
 check('the sender knows it reached Diego, not where', s5.data.reached === true && s5.data.laptopOnline === true && s5.data.pushed === 1, JSON.stringify(s5.data));
 check('Diego\'s laptop is told about new items live', (await msg).includes('"item"'));
 ws.close();
+
+// A new version is announced to laptops that are connected, and to the others when they come back
+if (RELEASES) {
+  let latest = 'version: 7.1.0\nfiles: []\n';
+  const github = createServer((q, r) => { r.statusCode = latest ? 200 : 404; r.end(latest); }).listen(new URL(RELEASES).port, '127.0.0.1');
+  const laptop = async () => {
+    const w = new WebSocket(BASE.replace(/^http/, 'ws') + '/api/ws?t=' + DIEGO);
+    const got = [];
+    w.onmessage = (e) => got.push(JSON.parse(String(e.data)));
+    await new Promise((r, j) => { w.onopen = r; w.onerror = j; });
+    return { close: () => w.close(), told: async () => { await new Promise((r) => setTimeout(r, 400)); return got.filter((m) => m.type === 'update').map((m) => m.version).join(); } };
+  };
+  const released = async () => { await new Promise((r) => setTimeout(r, 5100)); return call('/api/released', { method: 'POST' }); }; // it looks at most every 5 s
+  const on = await laptop();
+  check('a release is looked up, by anyone who asks', (await call('/api/released', { method: 'POST' })).data.version === '7.1.0');
+  check('a connected laptop is told', await on.told() === '7.1.0', await on.told());
+  const back = await laptop();
+  check('one that was off is told when it connects', await back.told() === '7.1.0', await back.told());
+  await released();
+  check('the same version isn\'t announced twice', await on.told() === '7.1.0', await on.told());
+  latest = '';
+  check('without a release to read, nothing is announced', (await released()).status === 502 && await on.told() === '7.1.0');
+  latest = 'version: 7.2.0\nfiles: []\n';
+  await released();
+  check('the next one is', await on.told() === '7.1.0,7.2.0', await on.told());
+  on.close(); back.close(); github.close(); github.closeAllConnections();
+}
 
 console.log(failed ? `\n${failed} FAILED` : '\nall good');
 process.exit(failed ? 1 : 0);

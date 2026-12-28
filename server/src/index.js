@@ -9,6 +9,7 @@ const PAIR_MS = 10 * 60 * 1000;
 const INVITE_MS = 14 * 24 * 3600 * 1000;
 const INVITE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I to misread
 const DEVICES = ['phone', 'laptop'];
+const RELEASES = 'https://github.com/Victrozz/beam/releases'; // where laptops get new versions
 const LANGS = ['es', 'en'];           // the first one is everyone's until they switch
 const ANY = 'any';                    // to_dev of things sent to a friend: they reach all their devices
 
@@ -162,6 +163,7 @@ export class Hub extends DurableObject {
     if (path === '/api/vapid') return json({ publicKey: (await this.vapid()).publicKey });
     if (path === '/api/pair/claim' && m === 'POST') return this.claimPair(req);
     if (path === '/api/join' && m === 'POST') return this.join(req);
+    if (path === '/api/released' && m === 'POST') return this.released();
     const invMatch = path.match(/^\/api\/invites\/([A-Za-z0-9-]+)$/);
     if (invMatch && m === 'GET') {
       if (this.tooManyFails()) return json({ error: 'Too many tries. Wait a few minutes.' }, 429);
@@ -177,6 +179,8 @@ export class Hub extends DurableObject {
       if (req.headers.get('upgrade') !== 'websocket') return json({ error: 'expected websocket' }, 426);
       const [client, server] = Object.values(new WebSocketPair());
       this.ctx.acceptWebSocket(server, ['laptop', `laptop:${me.id}`]);
+      const version = this.kvGet('release'); // a laptop that was off or asleep missed the announcement
+      if (version) server.send(JSON.stringify({ type: 'update', version }));
       return new Response(null, { status: 101, webSocket: client });
     }
     if (path === '/api/me') {
@@ -302,6 +306,22 @@ export class Hub extends DurableObject {
       }
     }
     return json({ error: 'not found' }, 404);
+  }
+
+  // GitHub calls this when it has published a version, and every connected laptop is told to go and get it. Anyone can
+  // call it, because it believes nobody: it looks up the latest version itself, and laptops check what they download.
+  async released() {
+    if (Date.now() - (this.lookedAt || 0) < 5000) return json({ version: this.kvGet('release') || null });
+    this.lookedAt = Date.now();
+    const yml = await fetch(`${this.env.RELEASES || RELEASES}/latest/download/latest.yml`, { signal: AbortSignal.timeout(10000) })
+      .then(r => (r.ok ? r.text() : ''), () => '');
+    const version = yml.match(/^version: *(\d+\.\d+\.\d+)\s*$/m)?.[1];
+    if (!version) return json({ error: 'Couldn\'t read the latest version' }, 502);
+    if (version !== this.kvGet('release')) {
+      this.kvSet('release', version);
+      for (const ws of this.ctx.getWebSockets('laptop')) try { ws.send(JSON.stringify({ type: 'update', version })); } catch {}
+    }
+    return json({ version });
   }
 
   subCount(userId) { return this.sql.exec('SELECT COUNT(*) AS n FROM subs WHERE user_id = ?', userId).one().n; }

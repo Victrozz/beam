@@ -52,14 +52,14 @@ Every account has its own tokens (one per device, stored hashed). Items are addr
 
 1. `cd server`, `npm install`, then `npx wrangler deploy`.
 2. Set a long random key: `npx wrangler secret put TOKEN`. That key is the first account (yours). Optionally deploy once with `--var OWNER_NAME:YourName` to name it.
-3. In `desktop/package.json` set `beamServer` to your worker's URL, and in `server/public/join.js` point `DOWNLOAD` at your own releases.
+3. In `desktop/package.json` set `beamServer` to your worker's URL, and in `server/public/join.js` point `DOWNLOAD` at your own releases, and in `server/src/index.js` `RELEASES`.
 4. Build and install on your laptop: `powershell -ExecutionPolicy Bypass -File desktop\install.ps1`. In setup, paste your `TOKEN` as the invite to sign in as the owner. Then invite friends from **+ Add friends**.
 
 ## Releasing
 
 - Server or phone app: `cd server`, then `npx wrangler deploy`.
-- Windows app: bump `version` in `desktop/package.json`, then push a tag like `v3.1.1`. GitHub Actions builds `Beam-Setup.exe` and attaches it to the release with `latest.yml`. Installed copies (3.1.0 and later) check every 6 hours, download it in the background and install it silently the next time Beam is idle (panel closed, nothing sending), then start again. Settings → About shows the status and has **Check now** / **Restart now**. Invite links always download the latest setup, and running it over an old install keeps your sign-in and history.
-- Tests: `cd server && npm test` (push encryption vs the RFC 8291 vector), and with `npx wrangler dev` running, `node test/friends.test.mjs` (accounts, invites, pairing, sending between friends).
+- Windows app: bump `version` in `desktop/package.json`, then push a tag like `v3.1.1`. GitHub Actions builds `Beam-Setup.exe` and attaches it to the release with `latest.yml`. It then calls the server's `/api/released`, which looks up the latest version and tells every connected laptop, so 3.5.0 and later start updating right away. Installed copies (3.1.0 and later) also check when they start and every 6 hours. They download it in the background and install it silently the next time Beam is idle (panel closed, nothing sending), then start again. Settings → About shows the status and has **Check now** / **Restart now**. Invite links always download the latest setup, and running it over an old install keeps your sign-in and history.
+- Tests: `cd server && npm test` (push encryption vs the RFC 8291 vector), and with `npx wrangler dev` running, `node test/friends.test.mjs` (accounts, invites, pairing, sending between friends; with `RELEASES=http://127.0.0.1:8099` in `.dev.vars`, also announcing versions).
 
 ## When things go wrong
 

@@ -409,6 +409,7 @@ function connect() {
     lastRx = Date.now();
     const msg = String(e.data);
     if (msg.includes('"item"')) fetchPending();
+    else if (msg.includes('"update"')) { if (JSON.parse(msg).version !== app.getVersion()) checkUpdates(); }
     else if (msg.includes('"presence"')) { clearTimeout(presenceTimer); presenceTimer = setTimeout(refreshStatus, 1000); }
   };
   sock.onclose = sock.onerror = () => {
@@ -711,6 +712,7 @@ let quitting = false;
 // ---------- updates ----------
 // Each GitHub release carries latest.yml next to Beam-Setup.exe. electron-updater reads it, downloads the new
 // setup in the background, and Beam restarts into it once it's idle: it's a tray app, so it rarely quits by itself.
+// The server says when there's a new one ("update" on the live connection); looking every few hours is for when it can't.
 const UPDATE_EVERY = 6 * 3600 * 1000;
 const update = { state: 'off', version: null, error: null }; // off | idle | checking | downloading | ready | error
 let updater = null;

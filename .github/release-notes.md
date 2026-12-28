@@ -2,4 +2,4 @@
 
 If Windows says *"Windows protected your PC"*, click **More info → Run anyway**. Beam is a small free app without a paid code-signing certificate.
 
-New in this version: your devices and your friends are in separate groups, and friends end in **+ Add friends**, where you add people, answer requests and invite. The small drop box has an x to close it. Installed copies update themselves.
+New in this version: updates arrive right away. Beam's server tells your laptop as soon as there's a new version, instead of Beam looking every 6 hours. Installed copies update themselves.
