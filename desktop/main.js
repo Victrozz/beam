@@ -16,6 +16,7 @@ const { t, setLang } = require('./ui/i18n');
 const { native, start: startNative } = require('./native');
 const float = require('./float');
 const { practice, KEY: PRACTICE } = require('./practice');
+const health = require('./health');
 
 const ROOT = process.env.BEAM_HOME || path.join(process.env.LOCALAPPDATA, 'Beam');
 const SANDBOX = !!process.env.BEAM_HOME; // a test copy: leaves the real shortcuts, startup entry and hotkey alone
@@ -42,6 +43,7 @@ function loadConfig() {
   config.notify ??= true;
   config.target ||= 'self:phone';
   config.dragPop ??= true;
+  config.diagnostics ??= true;
   config.graphics ||= 'auto';
   config.used ||= {};
   config.tips ||= {};
@@ -49,9 +51,9 @@ function loadConfig() {
   setLang(config.me?.lang);
 }
 function saveConfig() {
-  const { server, token, hotkey, copyText, notify, target, me, exe, dragPop, graphics, slow, used, practice: withEcho, linked, tips, news } = config;
+  const { server, token, hotkey, copyText, notify, target, me, exe, dragPop, graphics, slow, used, practice: withEcho, linked, tips, news, diagnostics } = config;
   fs.mkdirSync(ROOT, { recursive: true });
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify({ server, token, hotkey, copyText, notify, target, me, exe, dragPop, graphics, slow, used, practice: withEcho, linked, tips, news }, null, 2));
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify({ server, token, hotkey, copyText, notify, target, me, exe, dragPop, graphics, slow, used, practice: withEcho, linked, tips, news, diagnostics }, null, 2));
 }
 const isSetUp = () => !!(config.server && config.token);
 
@@ -195,7 +197,7 @@ function snapshot() {
     settings: {
       hotkey: config.hotkey, hotkeyOk: hotkeyOk, copyText: config.copyText, notify: config.notify,
       startup: startsWithWindows(), server: config.server, inbox: INBOX,
-      version: app.getVersion(), update, dragPop: config.dragPop, canDragPop: native.ok, icons, graphics: config.graphics, practice: !!config.practice, light: lightGraphics(),
+      version: app.getVersion(), update, dragPop: config.dragPop, canDragPop: native.ok, diagnostics: config.diagnostics, icons, graphics: config.graphics, practice: !!config.practice, light: lightGraphics(),
     },
   };
 }
@@ -1024,6 +1026,7 @@ ipcMain.handle('set-config', (_e, patch) => {
   }
   if ('copyText' in patch) config.copyText = !!patch.copyText;
   if ('notify' in patch) config.notify = !!patch.notify;
+  if ('diagnostics' in patch && config.diagnostics !== !!patch.diagnostics) { config.diagnostics = !!patch.diagnostics; health.turn(config.diagnostics); }
   if ('dragPop' in patch) { config.dragPop = !!patch.dragPop; float.warm(); }
   if ('practice' in patch && config.practice !== !!patch.practice) { config.practice = !!patch.practice; if (config.practice) echo.hello(); }
   if (['auto', 'full', 'light'].includes(patch.graphics)) { config.graphics = patch.graphics; config.slow = false; }
@@ -1059,7 +1062,7 @@ ipcMain.on('drag-out', (e, id) => dragOut(id, e.sender));
 
 float.init({
   state: () => ({ lang: config.me?.lang || 'es', light: lightGraphics(), tips: config.tips, targets: targets(), target: targetFor(config.target).key, unread: unread() }),
-  light: lightGraphics, quitting: () => quitting, wantsDrag: () => isSetUp() && config.dragPop, windowOpen: () => mode === 'full' && alive(), dragOverWindow, openPanel: (from) => showPanel({ from }),
+  light: lightGraphics, quitting: () => quitting, wantsDrag: () => isSetUp() && config.dragPop, windowOpen: () => mode === 'full' && alive(), dragOverWindow, health, openPanel: (from) => showPanel({ from }),
   slow: () => tooSlow(),
   markSeen: (ids) => { let any = false; for (const h of history) if (ids.includes(h.id) && !h.seen) h.seen = any = true; if (any) persist(); },
   iconOf, openNews: () => showPanel().then(() => send('ui', { type: 'news' })),
@@ -1071,6 +1074,7 @@ float.init({
 app.on('second-instance', (_e, argv) => handleArgv(argv));
 app.on('window-all-closed', (e) => e.preventDefault());
 
+if (primary) health.listen(app);
 app.whenReady().then(() => {
   if (!primary) return;
   fs.mkdirSync(INBOX, { recursive: true });
@@ -1084,6 +1088,12 @@ app.whenReady().then(() => {
     new Notification({ title: t('Beam hotkey unavailable'), body: t('{key} is used by another app. Pick another one in Beam → Settings.', { key: config.hotkey }) }).show();
   }
   startNative();
+  health.init({
+    file: path.join(ROOT, 'health.json'), version: app.getVersion(), on: () => isSetUp() && config.diagnostics,
+    about: () => ({ graphics: config.graphics, light: lightGraphics(), pop: config.dragPop, notices: native.ok }),
+    post: (report) => api('/api/health', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(report) }),
+  });
+  if (native.error) health.error(native.error, { message: true });
   setTimeout(float.warm, 3000); // once the rest has started
   setTimeout(tellNews, Number(process.env.BEAM_NEWS_AFTER) || 25 * 1000);
   // A laptop without a usable graphics chip draws everything with the processor: light suits it better.

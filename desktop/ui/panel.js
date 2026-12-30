@@ -437,7 +437,27 @@ function renderPeople() {
     return `<span class="ver${old ? ' old' : v ? ' now' : ''}"${v == null ? ` title="${esc(t('Their laptop hasn\'t connected since Beam started keeping this, or they only use the phone'))}"` : ''}>${
       esc(v ? `Beam ${v}` : t(v === '' ? 'Older than 4.0.2' : 'Version not known yet'))}</span>`;
   };
-  box.innerHTML = people.map((p) => `<div class="person"><div class="person-head"><div class="t">${esc(p.name)}</div>${beamOf(p)}</div><div class="person-chips">${
+  // How it's going on their laptop (health.js there): one line, and the rest on a click.
+  const secs = (ms) => `${(ms / 1000).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
+  const healthOf = ({ id, health: h }) => {
+    if (!h) return '';
+    const errors = h.errors.reduce((n, e) => n + e.n, 0), any = h.drags + h.window, say = [];
+    if (!h.notices) say.push(t('Can\'t notice drags on this laptop'));
+    else if (!h.pop) say.push(t('Bubbles turned off'));
+    else if (!any) say.push(t('No drags yet'));
+    else { say.push(t(any === 1 ? '1 drag' : '{n} drags', { n: any })); if (h.ms) say.push(t('bubbles in {s}', { s: secs(h.ms) })); if (h.late) say.push(t('{n} let go too soon', { n: h.late })); }
+    if (errors) say.push(t(errors === 1 ? '1 error' : '{n} errors', { n: errors }));
+    const more = [
+      `Windows ${h.windows} · ${h.ram} GB · ${t('{n} cores', { n: h.cores })}`,
+      t(h.light ? 'Light graphics' : 'Full graphics') + (h.graphics === 'auto' ? ` (${t('Auto').toLowerCase()})` : ''),
+      any && t('{up} of {n} went up to the bubbles, {drops} dropped on someone, {window} onto the window', { up: h.up, n: h.drags, drops: h.drops, window: h.window }),
+      h.slowest && t('Slowest bubbles: {s}', { s: secs(h.slowest) }),
+      ...h.errors.map((e) => `${e.what}${e.at ? ` · ${e.at}` : ''}${e.n > 1 ? ` ×${e.n}` : ''}`),
+    ].filter(Boolean);
+    return `<details class="health${!h.notices || errors || h.late > any / 4 ? ' bad' : ''}" data-health="${esc(id)}"${openHealth.has(id) ? ' open' : ''}><summary>${esc(say.join(' · '))}</summary>${
+      more.map((x) => `<div>${esc(x)}</div>`).join('')}<button class="chip" data-copy-health="${esc(id)}"><span data-icon="copy"></span>${t('Copy')}</button></details>`;
+  };
+  box.innerHTML = people.map((p) => `<div class="person"><div class="person-head"><div class="t">${esc(p.name)}</div>${beamOf(p)}</div>${healthOf(p)}<div class="person-chips">${
     all.filter((o) => o.id !== p.id).map((o) => {
       const on = p.friends.includes(o.id);
       return `<button class="chip${on ? ' on' : ''}" data-a="${esc(p.id)}" data-b="${esc(o.id)}" aria-pressed="${on}"
@@ -445,7 +465,11 @@ function renderPeople() {
     }).join('')}</div></div>`).join('');
   paintIcons(box);
 }
+const openHealth = new Set();
+$('#peopleRows').addEventListener('toggle', (e) => { const id = e.target.dataset.health; if (id) openHealth[e.target.open ? 'add' : 'delete'](id); }, true);
 $('#peopleRows').addEventListener('click', async (e) => {
+  const copy = e.target.closest('[data-copy-health]');
+  if (copy) { beam.copyText(JSON.stringify(S.status.people.find((p) => p.id === copy.dataset.copyHealth).health, null, 1)); return toast(t('Copied')); } // without whose it is
   const b = e.target.closest('[data-a]');
   if (!b) return;
   b.disabled = true;

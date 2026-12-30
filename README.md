@@ -36,7 +36,7 @@ Your phone doesn't install anything from a store: Beam on the phone is a web app
 - You can send things to your friends: whoever invited you, the people you invited, and anyone who accepts your friend request. To bring in someone new: **+ Add friends**, at the end of your friends → **Invite a friend**. It copies a link that works once, for 14 days. Send it to them.
 - You only see each other's names, never which devices a friend has or whether they're on.
 - **+ Add friends** also lists everyone on your Beam server. **Add** sends a friend request, which they accept or not, on the laptop or the phone. **Remove** works both ways: neither can send to the other.
-- Whoever runs the server also gets the **Friends manager** there, on the laptop: who is friends with whom, to connect or disconnect any two without a request, and which version of Beam each one's laptop has. The server keeps only that version, not when they connected.
+- Whoever runs the server also gets the **Friends manager** there, on the laptop: who is friends with whom, to connect or disconnect any two without a request, and which version of Beam each one's laptop has. The server keeps only that version, not when they connected. It also shows how Beam is going on each laptop: how many drags, how long the bubbles took to come out, whether they let go before, errors, and the basics of the laptop (Windows, memory, graphics). Never what was sent, a file's name or who it was for. The server keeps each laptop's last report for 30 days, and anyone can turn it off in **Settings → Help fix Beam**, which deletes it.
 - Change your name in **Settings → Your name**, and the language in **Settings → Language**: Spanish or English, for your laptop and your phone at once. New accounts start in Spanish.
 - New phone or second laptop? **Settings → Pair a phone → Show code**. A laptop's setup accepts that 6-digit code too ("Already use Beam on another device?").
 
@@ -51,7 +51,7 @@ Your phone doesn't install anything from a store: Beam on the phone is a web app
 | folder | what |
 |---|---|
 | `server/` | Cloudflare Worker: API, accounts and invites (`src/index.js`), push notifications (`src/push.js`), the phone web app and the invite page (`public/`) |
-| `desktop/` | Windows app: `main.js` (tray, hotkey, send queue, receiving, setup), `float.js` with `ui/pieces.*` and `ui/chat.*` (what pops out of the top edge, and the bubbles), `native.js` (noticing drags in any program), `practice.js` (Echo), `ui/panel.*` (the Beam window), `ui/setup.*` (first-run setup), `build/` (installer hooks) |
+| `desktop/` | Windows app: `main.js` (tray, hotkey, send queue, receiving, setup), `float.js` with `ui/pieces.*` and `ui/chat.*` (what pops out of the top edge, and the bubbles), `native.js` (noticing drags in any program), `health.js` (how it's going on this laptop), `practice.js` (Echo), `ui/panel.*` (the Beam window), `ui/setup.*` (first-run setup), `build/` (installer hooks) |
 
 Every account has its own tokens (one per device, stored hashed). Items are addressed to one of your own devices (`laptop` or `phone`) or to a friend (`any`: every device they have) and are deleted from the server 24 hours after they're sent. On the laptop, everything lives in `%LOCALAPPDATA%\Beam`: `config.json` (server + sign-in), `Inbox\` (received files, kept 30 days) and `history.json`. The app itself installs to `%LOCALAPPDATA%\Programs\Beam`, no admin rights needed.
 

@@ -148,6 +148,7 @@ async function preview(file, mime) {
 // The row is loaded before it's needed and stays that way, for some 20 MB. Loading it when a drag starts takes 0.3 s on a fast
 // laptop but over 2 on a slow one, and by then people have let go: to them Beam just didn't do anything.
 function warm() { if (native.ok && app.wantsDrag()) pieces.load().catch(() => {}); }
+let coming = false, wentUp = false; // for health.js: whether this drag is still waiting for the row, and has gone up to it
 let inWindow = false; // Beam's own window is open, so that's where to drop it: the row stays away
 let dragging = false, follow = null, peekTimer = null, pressed = false, loose = 0, since = 0;
 const LONGEST_DRAG = 90 * 1000;
@@ -164,6 +165,9 @@ native.onDrag = (on) => {
     peekTimer = setTimeout(async () => {
       dragging = true;
       inWindow = app.windowOpen();
+      app.health.count(inWindow ? 'window' : 'drags');
+      coming = !inWindow && !pieces.shown;
+      wentUp = false;
       if (inWindow) app.dragOverWindow(true); else await pieces.load();
       if (!dragging) return;
       if (!inWindow && !pieces.shown) { out = false; pieces.setThrough(true); pieces.show(); pieces.send('peek'); takePicture(pieces); }
@@ -172,6 +176,8 @@ native.onDrag = (on) => {
     }, 160);
   } else if (dragging) {
     dragging = false;
+    if (coming) app.health.count('late'); // let go before anything had come out
+    coming = false;
     if (inWindow) app.dragOverWindow(false);
     inWindow = false;
     if (chat.shown) chat.setThrough(true);
@@ -198,6 +204,7 @@ function followDrag() {
   if (near === out) return;
   out = near;
   pieces.setThrough(!near);
+  if (near && !wentUp) { wentUp = true; app.health.count('up'); }
   pieces.send(near ? 'open' : 'peek', { drag: true });
 }
 
@@ -244,6 +251,7 @@ const asks = {
   // Sends what the row is holding, or what was dropped on someone.
   give: async ({ key }) => { const x = held; held = null; return x ? brief(await app.sendHeld(x, app.pick(key))) : []; },
   drop: async ({ key, paths, text, blob }) => {
+    app.health.count('drops');
     const to = app.pick(key);
     if (blob) return brief([app.sendBuffer(blob.name, blob.mime, Buffer.from(blob.data), to)]);
     return brief(paths?.length ? await app.sendPaths(paths, to) : [app.sendText(text, to)].filter(Boolean));
@@ -252,6 +260,7 @@ const asks = {
 };
 const tells = {
   half: (me, n) => { half = n; },
+  out: () => { if (coming) { coming = false; app.health.took(Date.now() - since); } }, // it can be seen now
   hit: (me, on) => { if (!dragging) me.setThrough(!on); },
   region: (me, r) => { me.region = r; },
   closed: (me) => { if (me === pieces) { out = called = false; held = null; if (writing) { writing.after = () => me.hide(); return; } } me.hide(); },

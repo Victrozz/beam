@@ -1,7 +1,7 @@
 // The few things Electron can't ask Windows: when a drag starts anywhere, when you switch windows, and whether this is a
 // bad moment to pop up. Windows calls us when they happen, so nothing here runs while you're not dragging.
 // Everything still works without it (other systems, a blocked library): `ok` says whether it's there.
-const native = { ok: false, onDrag: null, onSwitch: null, held: () => null, dragOver: () => {}, busy: () => false, saver: () => false, stop: () => {} };
+const native = { ok: false, error: null, onDrag: null, onSwitch: null, held: () => null, dragOver: () => {}, busy: () => false, saver: () => false, stop: () => {} };
 
 const EVENT_FOREGROUND = 0x0003, EVENT_CAPTURE_START = 0x0008, EVENT_CAPTURE_END = 0x0009;
 // While something is dragged between programs, OLE holds the mouse with a hidden window of this class.
@@ -54,6 +54,7 @@ function start() {
     native.stop = () => { for (const h of hooks) UnhookWinEvent(h); native.ok = false; };
     native.ok = true;
   } catch (e) {
+    native.error = e;
     console.error('native: not available', e.message);
   }
   return native;

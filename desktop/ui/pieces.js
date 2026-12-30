@@ -276,7 +276,7 @@ $('#held').onclick = () => { hold = null; float.tell('empty'); lit = null; pose(
 float.on((type, m) => {
   if (type === 'state') build(m);
   else if (type === 'picture') { usePicture(m); paint(); }
-  else if (type === 'peek') { near = true; if (!sending && mood !== PEEK) { pose(PEEK); explain(); } }
+  else if (type === 'peek') { requestAnimationFrame(() => requestAnimationFrame(() => float.tell('out'))); near = true; if (!sending && mood !== PEEK) { pose(PEEK); explain(); } }
   else if (type === 'open') {
     near = !!m?.drag;
     only = m?.only || null;

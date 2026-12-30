@@ -25,6 +25,11 @@ const ES = {
   'For someone who doesn\'t have Beam yet': 'Para quien aún no tiene Beam', 'Get link': 'Crear enlace', 'Copied. Send it to them; it works once, for 14 days.': 'Copiado. Envíaselo; sirve una vez, durante 14 días.',
   'Invite link copied. Send it to your friend': 'Enlace copiado. Envíaselo a tu amigo', 'Copied': 'Copiado',
   'Friends manager': 'Gestor de amigos', 'Who is friends with whom, and the Beam their laptop has. Click a name to connect or disconnect them, no request needed. Only you see this.': 'Quién es amigo de quién y qué Beam tiene su portátil. Haz clic en un nombre para conectarlos o separarlos, sin solicitud. Solo lo ves tú.',
+  // how it's going on each laptop
+  'Help fix Beam': 'Ayudar a arreglar Beam', 'Tells whoever runs Beam how dragging goes, about errors and the kind of laptop. Never what you send, or who to': 'Cuenta a quien lleva Beam cómo van los arrastres, los errores y qué portátil es. Nunca lo que envías ni a quién',
+  'Can\'t notice drags on this laptop': 'No detecta los arrastres en este portátil', 'Bubbles turned off': 'Burbujas apagadas', 'No drags yet': 'Aún sin arrastres', '1 drag': '1 arrastre', '{n} drags': '{n} arrastres',
+  'bubbles in {s}': 'burbujas en {s}', '{n} let go too soon': '{n} soltados antes de tiempo', '1 error': '1 error', '{n} errors': '{n} errores', '{n} cores': '{n} núcleos', 'Light graphics': 'Gráficos ligeros', 'Full graphics': 'Gráficos completos',
+  '{up} of {n} went up to the bubbles, {drops} dropped on someone, {window} onto the window': '{up} de {n} subieron a las burbujas, {drops} soltados sobre alguien, {window} hacia la ventana', 'Slowest bubbles: {s}': 'Las burbujas más lentas: {s}',
   'Drop it on someone': 'Suéltalo sobre alguien', 'Older than 4.0.2': 'Anterior a la 4.0.2', 'Version not known yet': 'Versión aún desconocida', 'Their laptop hasn\'t connected since Beam started keeping this, or they only use the phone': 'Su portátil no se ha conectado desde que Beam guarda esto, o solo usa el móvil',
   'You': 'Tú', 'Friends. Click to disconnect': 'Son amigos. Clic para separarlos', 'Not friends. Click to connect': 'No son amigos. Clic para conectarlos',
   'Wants to be friends': 'Quiere que seáis amigos', 'Request sent': 'Solicitud enviada', 'Accept': 'Aceptar', 'No': 'No', 'Cancel': 'Cancelar', 'Add': 'Añadir', 'Sure?': '¿Seguro?',

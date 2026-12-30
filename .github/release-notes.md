@@ -14,6 +14,8 @@ If Windows says *"Windows protected your PC"*, click **More info → Run anyway*
 
 Beam explains the rest as you go, in one short line at a time. It's all in Settings → What's new.
 
+4.0.4: Beam tells whoever runs it how dragging goes on each laptop, about errors and the kind of laptop, to find what doesn't work. Never what you send, or who to. You can turn it off in Settings → Help fix Beam.
+
 4.0.3: on slower laptops, your friends come out as soon as you start dragging. And if Beam's window is open, it stays open while you drag, so you can drop things on someone there.
 
 4.0.2: whoever runs the server sees in the Friends manager which version each laptop has.

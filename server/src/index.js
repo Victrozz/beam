@@ -33,6 +33,21 @@ const PUSH = {
   es: { laptop: 'Desde tu portátil', from: n => `De ${n}`, items: n => `${n} cosas`, test: 'Las notificaciones funcionan 🎉', ask: n => `Solicitud de amistad de ${n}`, answer: 'Toca para responder' },
   en: { laptop: 'From your laptop', from: n => `From ${n}`, items: n => `${n} items`, test: 'Notifications work 🎉', ask: n => `Friend request from ${n}`, answer: 'Tap to answer' },
 };
+// How a laptop says it's doing (desktop/health.js). Only the fields we know, in the shape they should have: it comes from
+// someone else's laptop and ends up on the owner's screen.
+function cleanHealth(r) {
+  const n = (x, max = 1e6) => (Number.isFinite(x) ? Math.max(0, Math.min(max, Math.round(x))) : 0), s = (x, ok) => (typeof x === 'string' && ok.test(x) ? x : '');
+  return {
+    windows: s(r.windows, /^\d{1,5}(\.\d{1,6}){1,3}$/), ram: n(r.ram, 4096), cores: n(r.cores, 1024), graphics: s(r.graphics, /^(auto|full|light)$/),
+    light: r.light === true, pop: r.pop === true, notices: r.notices === true, version: s(r.version, VERSION),
+    drags: n(r.drags), late: n(r.late), up: n(r.up), drops: n(r.drops), window: n(r.window), ms: n(r.ms, 6e5), slowest: n(r.slowest, 6e5),
+    errors: (Array.isArray(r.errors) ? r.errors : []).slice(0, 8).map(e => ({ at: s(e?.at, /^[\w-]{1,20}\.js:\d{1,5}$/), what: String(e?.what || '').replace(/[^\x20-\x7e…]/g, '').slice(0, 140), n: n(e?.n, 999) })).filter(e => e.what),
+    day: today(),
+  };
+}
+const VERSION = /^\d{1,3}\.\d{1,3}\.\d{1,3}(-[a-z0-9.]{1,12})?$/;
+const today = () => Math.floor(Date.now() / 864e5);
+const HEALTH_DAYS = 30;
 const cleanName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40);
 
 function sameSecret(a, b) {
@@ -65,7 +80,7 @@ export class Hub extends DurableObject {
     `);
     this.addColumns('items', ['from_user', 'to_user', 'from_dev', 'to_dev', 'phone_got']);
     this.addColumns('subs', ['user_id']);
-    this.addColumns('users', ['lang', 'version']);
+    this.addColumns('users', ['lang', 'version', 'health']);
     // Laptop keepalives are answered without waking the object up.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => { await this.adoptOwner(); this.splitFriends(); });
@@ -242,6 +257,17 @@ export class Hub extends DurableObject {
       const sent = await this.pushTo(me.id, { title: 'Beam', body: PUSH[me.lang].test }, url.origin);
       return json({ sent });
     }
+    if (path === '/api/health' && m === 'POST') {
+      // The last report of theirs, over the one before. Null when they turn it off in Settings: then there's none.
+      const text = await req.text();
+      let report;
+      try { report = text.length < 8000 ? JSON.parse(text) : undefined; } catch {}
+      if (report === undefined || typeof report !== 'object' || Array.isArray(report)) return json({ error: 'bad report' }, 400);
+      this.sql.exec('UPDATE users SET health = ? WHERE id = ?', report && JSON.stringify(cleanHealth(report)), me.id);
+      if (me.id !== this.owner) this.tell(this.owner, { type: 'presence' });
+      await this.armCleanup();
+      return json({ ok: true });
+    }
     if (path === '/api/status' && m === 'GET') {
       return json({
         me,
@@ -356,22 +382,22 @@ export class Hub extends DurableObject {
   isUser(id) { return this.sql.exec('SELECT 1 FROM users WHERE id = ?', String(id)).toArray().length > 0; }
 
   // Everyone else on Beam and where you stand with them: friend, received (they asked), sent (you asked) or none.
-  // The owner also gets who is friends with whom and which Beam their laptop has, for the friends manager.
+  // The owner also gets who is friends with whom and which Beam their laptop has and how it's doing, for the friends manager.
   people(me) {
     const links = this.sql.exec('SELECT a, b FROM friends').toArray();
     const asks = this.sql.exec('SELECT a, b FROM requests').toArray();
     const has = (rows, a, b) => rows.some(r => r.a === a && r.b === b);
-    return this.sql.exec('SELECT id, name, version FROM users WHERE id != ? ORDER BY created', me.id).toArray().map(({ version, ...u }) => ({
+    return this.sql.exec('SELECT id, name, version, health FROM users WHERE id != ? ORDER BY created', me.id).toArray().map(({ version, health, ...u }) => ({
       ...u,
       state: has(links, me.id, u.id) ? 'friend' : has(asks, u.id, me.id) ? 'received' : has(asks, me.id, u.id) ? 'sent' : 'none',
-      ...(me.id === this.owner ? { friends: links.filter(l => l.a === u.id).map(l => l.b), version } : {}),
+      ...(me.id === this.owner ? { friends: links.filter(l => l.a === u.id).map(l => l.b), version, health: health && JSON.parse(health) } : {}),
     }));
   }
 
   // Which Beam the last laptop of theirs to connect has, so the owner can see who has updated. Laptops say it since 4.0.2:
   // '' is one that doesn't, so older, and NULL that none has connected yet. Only the version: not when it was, nor which laptop.
   noteVersion(id, said) {
-    const version = /^\d{1,3}\.\d{1,3}\.\d{1,3}(-[a-z0-9.]{1,12})?$/.test(said || '') ? said : '';
+    const version = VERSION.test(said || '') ? said : '';
     if (this.sql.exec('UPDATE users SET version = ? WHERE id = ? AND version IS NOT ? RETURNING id', version, id, version).toArray().length) this.tell(this.owner, { type: 'presence' });
   }
 
@@ -534,8 +560,10 @@ export class Hub extends DurableObject {
     this.sql.exec('DELETE FROM items WHERE created < ?', cutoff);
     this.sql.exec('DELETE FROM pairs WHERE expires < ?', now);
     this.sql.exec('DELETE FROM invites WHERE expires < ?', now);
+    this.sql.exec("UPDATE users SET health = NULL WHERE json_extract(health, '$.day') < ?", today() - HEALTH_DAYS);
     const left = this.sql.exec('SELECT (SELECT COUNT(*) FROM items) + (SELECT COUNT(*) FROM invites) AS n').one().n;
     if (left) await this.ctx.storage.setAlarm(now + 3600 * 1000);
+    else if (this.sql.exec('SELECT 1 FROM users WHERE health IS NOT NULL LIMIT 1').toArray().length) await this.ctx.storage.setAlarm(now + 24 * 3600 * 1000);
   }
 
   // The only thing a device says here (pings are answered on their own) is that you're writing to a friend. It's passed on
