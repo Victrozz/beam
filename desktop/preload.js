@@ -12,7 +12,6 @@ contextBridge.exposeInMainWorld('beam', {
   browse: () => ipcRenderer.invoke('browse'),
   item: (id, act) => ipcRenderer.invoke('item', { id, act }),
   dragOut: (id) => ipcRenderer.send('drag-out', id),
-  setMode: (m) => ipcRenderer.invoke('set-mode', m),
   hide: () => ipcRenderer.invoke('hide'),
   pair: () => ipcRenderer.invoke('pair'),
   setTarget: (key) => ipcRenderer.invoke('set-target', key),
@@ -20,6 +19,7 @@ contextBridge.exposeInMainWorld('beam', {
   friend: (id, on) => ipcRenderer.invoke('friend', id, on),
   linkPeople: (a, b, on) => ipcRenderer.invoke('link-people', a, b, on),
   setMe: (patch) => ipcRenderer.invoke('set-me', patch),
+  writing: (key) => ipcRenderer.send('writing', key),
   copyText: (text) => ipcRenderer.invoke('copy-text', text),
   setup: {
     info: () => ipcRenderer.invoke('setup:info'),

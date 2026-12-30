@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Beam</title>
+<link rel="stylesheet" href="float.css">
+</head>
+<body>
+  <input id="catch" class="sr" tabindex="-1" autocomplete="off" aria-hidden="true">
+  <button id="pull" class="glass rim"><span id="pullMark"></span><span id="pullText"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 9 7 7 7-7"/></svg></button>
+  <div id="tip" role="note"></div>
+  <div id="held"><img alt=""><b hidden></b></div>
+  <div class="sr" role="status" id="live"></div>
+  <script src="i18n.js"></script>
+  <script src="marble.js"></script>
+  <script src="kit.js"></script>
+  <script src="pieces.js"></script>
+</body>
+</html>

@@ -36,7 +36,9 @@ jobs:
         working-directory: desktop
         run: |
           npx --yes @electron/asar list dist/win-unpacked/resources/app.asar | tr '\\' '/' > files.txt
-          for m in qrcode-generator electron-updater; do grep -q "node_modules/$m/package.json" files.txt || { echo "missing $m"; exit 1; }; done
+          for m in qrcode-generator electron-updater koffi; do grep -q "node_modules/$m/package.json" files.txt || { echo "missing $m"; exit 1; }; done
+          # The library that notices drags is a real file, not inside the archive: Windows can't load it from there.
+          test -f dist/win-unpacked/resources/app.asar.unpacked/node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node
           grep -q '"provider": "github"' dist/win-unpacked/resources/app-update.yml || grep -q 'provider: github' dist/win-unpacked/resources/app-update.yml
           test -f dist/latest.yml && cat dist/latest.yml
       - uses: actions/upload-artifact@v4

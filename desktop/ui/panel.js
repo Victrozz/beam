@@ -1,6 +1,6 @@
-const $ = (s) => document.querySelector(s);
+// Beam's own window: who you can send to, everything sent and received, settings and friends. `$`, glass and drawings
+// come from kit.js.
 const card = $('#card');
-const drop = $('#drop');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const P = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -44,12 +44,10 @@ let S = null;
 let filter = 'all';
 let lastListKey = '';
 let dialogOpen = false;
+let nowTimer = null;
 let recording = false;
 let internalDrag = false;
-let autoHideTimer = null;
-let dropResetTimer = null;
 let batch = null;
-let hovered = false;
 
 const target = () => S?.targets.find((t) => t.key === S.target) || { short: t('your phone'), label: t('My phone') };
 
@@ -61,18 +59,12 @@ function toast(msg) {
   toast.timer = setTimeout(() => box.classList.remove('show'), 2000);
 }
 
-// ---------- drop zone ----------
-function idleText() {
-  const compact = card.classList.contains('compact');
-  $('#dropTitle').textContent = t('Drop to send');
-  const to = t('to {to}', { to: esc(target().short) });
-  $('#dropSub').innerHTML = compact ? to : `${to} · <kbd>Ctrl</kbd><kbd>V</kbd> ${t('to paste · click to browse')}`;
-}
-function setDrop(state, title, sub) {
-  drop.dataset.state = state;
-  if (state === 'idle') return idleText();
-  if (title !== undefined) $('#dropTitle').textContent = title;
-  if (sub !== undefined) $('#dropSub').textContent = sub;
+// ---------- what's going on right now ----------
+function say(state, text = '', ms = 0) {
+  clearTimeout(nowTimer);
+  $('#now').dataset.state = state;
+  if (text) $('#nowText').textContent = text;
+  if (ms) nowTimer = setTimeout(() => say('idle'), ms);
 }
 
 // Sent, but nobody will notice yet.
@@ -82,82 +74,49 @@ const WARN = {
 };
 const warnText = (h) => t(WARN[h.warn][1], { name: h.toLabel });
 
-function updateDropFromState() {
-  const sendingNow = S.history.filter((h) => h.status === 'sending');
-  if (sendingNow.length) {
-    clearTimeout(dropResetTimer);
+function showSending() {
+  const busy = S.history.filter((h) => h.status === 'sending');
+  if (busy.length) {
     batch ??= new Set();
-    for (const h of sendingNow) batch.add(h.id);
-    const total = batch.size;
-    const label = sendingNow[sendingNow.length - 1];
-    setDrop('busy', total > 1 ? t('Sending {i} of {n}…', { i: total - sendingNow.length + 1, n: total }) : t('Sending…'), label.kind === 'text' ? t('Text') : label.name);
-    clearAutoHide();
-    return;
+    for (const h of busy) batch.add(h.id);
+    return say('busy', batch.size > 1 ? t('Sending {i} of {n}…', { i: batch.size - busy.length + 1, n: batch.size }) : t('Sending…'));
   }
   if (!batch) return;
-  const entries = S.history.filter((h) => batch.has(h.id));
+  const entries = S.history.filter((h) => batch.has(h.id)), failed = entries.filter((e) => e.status === 'failed'), warned = entries.find((e) => e.warn);
   batch = null;
-  const failed = entries.filter((e) => e.status === 'failed');
-  if (failed.length) setDrop('error', failed.length > 1 ? t('{n} couldn\'t be sent', { n: failed.length }) : t('Couldn\'t send'), tError(failed[0].error || 'Try again'));
-  else {
-    const toLabel = entries.find((e) => e.toLabel)?.toLabel;
-    const warned = entries.find((e) => e.warn);
-    setDrop('done', entries.length > 1 ? t('{n} sent', { n: entries.length }) : t('Sent'),
-      warned ? warnText(warned) : toLabel ? t('On its way to {to}', { to: toLabel }) : t('Check your phone'));
-  }
-  dropResetTimer = setTimeout(() => setDrop('idle'), failed.length ? 4500 : 2200);
-  if (card.classList.contains('compact') && !failed.length) armAutoHide(1500);
+  if (failed.length) say('error', `${failed.length > 1 ? t('{n} couldn\'t be sent', { n: failed.length }) : t('Couldn\'t send')} · ${tError(failed[0].error || 'Try again')}`, 5000);
+  else if (warned) say('done', warnText(warned), 5000);
+  else say('idle');
 }
-
-// ---------- compact / full ----------
-async function collapse() {
-  if (card.classList.contains('compact') || !card.classList.contains('shown')) return;
-  closeSheet();
-  card.classList.add('compact');
-  if (drop.dataset.state === 'idle') idleText();
-  await wait(340);
-  if (card.classList.contains('compact')) await beam.setMode('compact');
-  if (drop.dataset.state !== 'busy') armAutoHide(5000);
-}
-async function expand() {
-  clearAutoHide();
-  if (!card.classList.contains('compact')) return;
-  await beam.setMode('full');
-  card.classList.remove('compact');
-  if (drop.dataset.state === 'idle') idleText();
-}
-function armAutoHide(ms) {
-  clearAutoHide();
-  autoHideTimer = setTimeout(() => {
-    if (hovered || drop.dataset.state === 'busy' || drop.dataset.state === 'over') return armAutoHide(1500);
-    beam.hide();
-  }, ms);
-}
-function clearAutoHide() { clearTimeout(autoHideTimer); autoHideTimer = null; }
-
-card.addEventListener('mouseenter', () => { hovered = true; });
-card.addEventListener('mouseleave', () => { hovered = false; if (card.classList.contains('compact') && autoHideTimer) armAutoHide(3000); });
 
 // ---------- events from main ----------
 beam.onUi((m) => {
   if (m.type === 'open') {
-    card.classList.remove('leaving', 'shown');
-    card.classList.toggle('compact', m.mode === 'compact');
+    card.classList.remove('leaving', 'shown', 'seen');
+    card.classList.toggle('top', m.from === 'top');
     closeSheet();
-    clearAutoHide();
-    if (drop.dataset.state !== 'busy') setDrop('idle');
+    if ($('#now').dataset.state !== 'busy') say('idle');
     void card.offsetWidth;
     requestAnimationFrame(() => card.classList.add('shown'));
+    $('#writeText').focus();
     if (m.highlight) highlight(m.highlight);
-  } else if (m.type === 'expand') {
-    if (m.mode === 'full') { clearAutoHide(); card.classList.remove('compact'); if (drop.dataset.state === 'idle') idleText(); }
+  } else if (m.type === 'show') {
     if (m.highlight) highlight(m.highlight);
+  } else if (m.type === 'picture') {
+    usePicture(m);
+    paintGlass(card, 18, 18, false, 0.7);
   } else if (m.type === 'close') {
-    clearAutoHide();
     card.classList.add('leaving');
     card.classList.remove('shown');
   } else if (m.type === 'blur') {
-    if (!dialogOpen && !recording) collapse();
+    // It leaves when you go do something else, unless this window is the only place to drop things on.
+    if (!dialogOpen && !recording && S?.settings.canDragPop) beam.hide();
+  } else if (m.type === 'settings') {
+    openSheet('#sheet');
+    const row = $('#graphicsSeg').closest('.srow'); // scrollIntoView would also push the sheet sideways while it slides in
+    $('#sheet .sheet-body').scrollTop = row.offsetTop - 160;
+  } else if (m.type === 'news') {
+    openNews();
   } else if (m.type === 'friends') {
     openSheet('#friendsSheet');
   } else if (m.type === 'received') {
@@ -190,6 +149,8 @@ function useLanguage(l) {
 let shownLang = null;
 function render() {
   if (!S) return;
+  light = S.settings.light;
+  document.documentElement.classList.toggle('light', light);
   if (S.lang !== shownLang) { shownLang = S.lang; useLanguage(S.lang); }
   const conn = $('#conn');
   const c = S.status.conn;
@@ -199,31 +160,28 @@ function render() {
   renderTargets();
   renderList();
   renderSettings();
-  updateDropFromState();
-  if (drop.dataset.state === 'idle') idleText();
+  showSending();
 }
 
 // ---------- who gets it ----------
 let lastTargetsKey = '';
 function renderTargets() {
   const asking = (S.status.people || []).filter((p) => p.state === 'received').length; // requests waiting for an answer
-  const key = JSON.stringify([S.target, S.targets, asking]);
+  const key = JSON.stringify([S.target, S.targets.map((x) => [x.key, x.label]), asking]);
   if (key === lastTargetsKey) return;
   lastTargetsKey = key;
-  const chip = (x) => `<button class="chip${x.key === S.target ? ' on' : ''}" data-key="${esc(x.key)}"
-    title="${esc(x.user ? t('Send to {to}', { to: x.label }) : t(x.online ? 'Notifications on' : 'Notifications off'))}">
-    <span data-icon="${x.user ? 'user' : 'phone'}"></span>${esc(x.label)}${x.user ? '' : `<i class="${x.online ? 'on' : ''}"></i>`}</button>`;
-  $('#myTargets').innerHTML = S.targets.filter((x) => !x.user).map(chip).join('');
-  $('#friendTargets').innerHTML = S.targets.filter((x) => x.user).map(chip).join('')
-    + `<button class="chip add" id="addChip"><span data-icon="plus"></span>${t('Add friends')}${asking ? `<b>${asking}</b>` : ''}</button>`;
-  paintIcons($('#targets'));
-  card.style.setProperty('--targets-h', `${$('#targets').offsetHeight}px`);
+  $('#who').innerHTML = S.targets.map((x) => `<button class="pal${x.user ? '' : ' mine'}${x.key === S.target ? ' on' : ''}" data-key="${esc(x.key)}" style="--glow:${glowOf(x)}" title="${esc(t('Send to {to}', { to: x.label }))}">
+    <div>${faceOf(x)}</div><span>${esc(x.user ? x.label : t('Phone'))}</span></button>`).join('')
+    + `<button class="pal" id="addChip" title="${esc(t('Add friends'))}"><div><i class="plus">${ICONS.plus}</i>${asking ? `<b>${asking}</b>` : ''}</div><span>${t('Add')}</span></button>`;
+  writeHint();
 }
-$('#targets').addEventListener('click', async (e) => {
+const writeHint = () => { const x = target(); $('#writeText').placeholder = x.user ? t('Message {name}', { name: x.label }) : t('Text for your phone'); };
+$('#who').addEventListener('click', async (e) => {
   if (e.target.closest('#addChip')) return openSheet('#friendsSheet');
-  const chip = e.target.closest('[data-key]');
-  if (chip) await beam.setTarget(chip.dataset.key);
+  const one = e.target.closest('[data-key]');
+  if (one) { await beam.setTarget(one.dataset.key); $('#writeText').focus(); }
 });
+$('#who').addEventListener('wheel', (e) => { $('#who').scrollLeft += e.deltaY; });
 
 function renderList() {
   const items = S.history.filter((h) => filter === 'all' || h.dir === filter);
@@ -232,34 +190,31 @@ function renderList() {
   lastListKey = key;
   const list = $('#list');
   if (!items.length) {
-    list.innerHTML = `<div class="empty"><div class="e-ico" data-icon="inbox"></div><b>${t(filter === 'out' ? 'Nothing sent yet' : 'Nothing here yet')}</b>
-      ${t(filter === 'in' ? 'Things from your phone and friends land here.' : 'Drop something above, or send from your phone.')}</div>`;
+    list.innerHTML = `<div class="empty"><div class="e-ico">${beamMark()}</div><b>${t(filter === 'out' ? 'Nothing sent yet' : 'Nothing here yet')}</b>
+      ${t(filter === 'in' ? 'Things from your phone and friends land here.' : 'Copy something and press the shortcut, or drag it to the top of the screen.')}</div>`;
   } else {
     list.innerHTML = items.map(rowHtml).join('');
   }
   paintIcons(list);
 }
 
+const icoKey = (name) => { const i = (name || '').lastIndexOf('.'); return i > 0 ? name.slice(i).toLowerCase() : ''; }; // as path.extname does in main.js
+// Whose it is: the marble on its corner. Yours have checks, like in any chat.
 function rowHtml(h) {
-  const isImg = h.kind === 'file' && h.path && /^image\/(png|jpe?g|gif|webp|bmp|svg)/.test(h.mime || '');
-  const ext = (h.name?.includes('.') ? h.name.split('.').pop() : 'file').slice(0, 4);
-  const thumb = isImg ? `<img src="${fileUrl(h.path)}" alt="" loading="lazy">`
-    : h.kind === 'text' ? `<span class="txt" data-icon="${isUrl(h.text) ? 'globe' : 'text'}"></span>`
-      : `<span class="ext">${esc(ext)}</span>`;
+  const who = h.dir === 'in' ? { key: h.fromKey, user: h.from && (h.fromKey || h.from), name: h.from || t('Phone') } : { key: h.toKey, user: h.toKey, name: h.toLabel || t('Phone') };
+  if (!who.key) who.key = who.user;
+  const photo = h.kind === 'file' && h.path && /^image\/(png|jpe?g|gif|webp|bmp|svg)/.test(h.mime || '');
+  // A text is already written right next to it, so only whose it is; a file has something to show.
+  const thumb = h.kind === 'text' ? `<span class="marble whole">${faceOf(who)}</span>` : `<img src="${photo ? fileUrl(h.path) : tile(h.name, S.settings.icons[icoKey(h.name)])}" alt="" loading="lazy"><span class="marble">${faceOf(who)}</span>`;
   const name = h.kind === 'text' ? h.text.trim().split('\n')[0].slice(0, 120) : h.name;
 
-  let sub;
-  if (h.status === 'sending') sub = `<span class="sending">${t('Sending…')}</span>`;
-  else if (h.status === 'failed') sub = `<span class="err" title="${esc(tError(h.error || ''))}">${t('Failed · {why}', { why: esc(tError(h.error || 'try again')) })}</span>`;
-  else {
-    const dir = h.dir === 'in' ? `<span class="dir in" data-icon="arrowDown">${esc(h.from || t('Phone'))}</span>`
-      : `<span class="dir" data-icon="arrowUp">${esc(h.toLabel || t('Sent'))}</span>`;
-    const extra = h.warn ? `<span class="warn" title="${esc(warnText(h))}">· ${t(WARN[h.warn][0])}</span>`
-      : h.savedTo ? `<span class="saved">· ${t('in Downloads')}</span>` : `<span>· ${fmtSize(h.size)}</span>`;
-    sub = `${dir}<span>· ${ago(h.time)}</span>${h.kind === 'text' ? '' : extra}`;
-  }
+  const done = h.status === 'sent' || h.dir === 'in';
+  const checks = h.dir === 'out' && done ? CHECKS.replace('class="ck"', `class="ck ${h.warn ? 'one' : 'two'}"${h.warn ? ` title="${esc(warnText(h))}"` : ''}`) : '';
+  const sub = h.status === 'sending' ? `<span>${esc(who.name)} · ${t('Sending…')}</span>`
+    : h.status === 'failed' ? `<span class="err" title="${esc(tError(h.error || ''))}">${t('Failed · {why}', { why: esc(tError(h.error || 'try again')) })}</span>`
+      : `${checks}<span>${esc(who.name)} · ${ago(h.time)}</span>${h.savedTo ? `<span class="saved">· ${t('in Downloads')}</span>` : h.kind === 'text' ? '' : `<span>· ${fmtSize(h.size)}</span>`}`;
 
-  const a = (act, icon, title, cls = '') => `<button class="act ${cls}" data-act="${act}" data-icon="${icon}" title="${t(title)}"></button>`;
+  const a = (act, icon, title, cls = '') => `<button class="do ${cls}" data-act="${act}" data-icon="${icon}" title="${t(title)}"></button>`;
   let acts = '';
   if (h.status === 'failed') acts = a('retry', 'retry', 'Try again', 'primary') + a('delete', 'trash', 'Remove', 'danger');
   else if (h.kind === 'text') acts = a('copy', 'copy', 'Copy') + (isUrl(h.text) ? a('open', 'external', 'Open link') : '') + a('delete', 'trash', 'Remove', 'danger');
@@ -270,7 +225,7 @@ function rowHtml(h) {
   const tip = t(h.kind === 'text' ? 'Double-click to copy' : 'Double-click to open · drag it anywhere');
   return `<div class="row${h.dir === 'in' && !h.seen ? ' unread' : ''}" data-id="${h.id}" ${draggable ? 'draggable="true"' : ''} title="${tip}">
     <div class="thumb">${thumb}</div>
-    <div class="info"><div class="name">${esc(name)}</div><div class="sub">${sub}</div></div>
+    <div class="info"><div class="title">${esc(name)}</div><div class="sub">${sub}</div></div>
     <div class="acts">${acts}</div></div>`;
 }
 
@@ -307,63 +262,76 @@ list.addEventListener('dragstart', (e) => {
 document.addEventListener('mousemove', (e) => { if (!e.buttons) internalDrag = false; });
 
 // ---------- dropping things in ----------
-let dragDepth = 0;
+// Anywhere sends to whoever is picked; on someone's marble, to them.
+let dragDepth = 0, overWho = null;
+function lift(key) {
+  overWho = key;
+  for (const b of document.querySelectorAll('.pal[data-key]')) b.classList.toggle('over', b.dataset.key === key);
+  const x = S?.targets.find((y) => y.key === (key || S.target));
+  if (x) say('over', `${t('Release to send')} ${t('to {to}', { to: x.short })}`);
+}
+function dropOver() { dragDepth = 0; card.classList.remove('over'); lift(null); say('idle'); }
 document.addEventListener('dragenter', (e) => {
   e.preventDefault();
   if (internalDrag) return;
   dragDepth++;
-  clearAutoHide();
-  if (drop.dataset.state !== 'busy') { clearTimeout(dropResetTimer); setDrop('over', t('Release to send'), t('to {to}', { to: target().short })); }
+  card.classList.add('over');
+  lift(e.target.closest?.('.pal[data-key]')?.dataset.key || null);
 });
 document.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = internalDrag ? 'none' : 'copy'; });
-document.addEventListener('dragleave', (e) => {
-  if (internalDrag) return;
-  if (--dragDepth <= 0) {
-    dragDepth = 0;
-    if (drop.dataset.state === 'over') setDrop('idle');
-    if (card.classList.contains('compact')) armAutoHide(3000);
-  }
-});
+document.addEventListener('dragleave', () => { if (!internalDrag && --dragDepth <= 0) dropOver(); });
 document.addEventListener('drop', async (e) => {
   e.preventDefault();
-  dragDepth = 0;
   if (internalDrag) { internalDrag = false; return; }
-  if (drop.dataset.state === 'over') setDrop('idle');
-  const dt = e.dataTransfer;
-  const paths = [];
-  for (const f of dt.files) {
-    const p = beam.pathFor(f);
-    if (p) paths.push(p);
-    else beam.sendBlob(f.name || 'file', f.type || 'application/octet-stream', await f.arrayBuffer()); // e.g. an image dragged from a browser
-  }
-  if (paths.length) return beam.sendPaths(paths);
-  if (!dt.files.length) {
-    const text = dt.getData('text/uri-list').split('\n').find((l) => l && !l.startsWith('#')) || dt.getData('text/plain');
-    if (text) beam.sendText(text);
-  }
+  const to = overWho, dt = e.dataTransfer, paths = [], blobs = [];
+  dropOver();
+  // All of it before waiting for anything: what was dropped is only there during this event.
+  for (const f of dt.files) { const p = beam.pathFor(f); if (p) paths.push(p); else blobs.push(f); } // no path: e.g. an image dragged from a browser
+  const text = dt.files.length ? '' : dt.getData('text/uri-list').split('\n').find((l) => l && !l.startsWith('#')) || dt.getData('text/plain');
+  if (to && to !== S.target) await beam.setTarget(to);
+  for (const f of blobs) await beam.sendBlob(f.name || 'file', f.type || 'application/octet-stream', await f.arrayBuffer());
+  if (paths.length) beam.sendPaths(paths);
+  else if (text) beam.sendText(text);
 });
 
-drop.addEventListener('click', async () => {
-  if (card.classList.contains('compact')) return expand();
-  if (drop.dataset.state === 'busy') return;
+// ---------- writing ----------
+const write = $('#write'), writeText = $('#writeText');
+write.onsubmit = (e) => {
+  e.preventDefault();
+  const text = writeText.value.trim();
+  if (!text) return;
+  writeText.value = '';
+  write.classList.remove('full');
+  beam.sendText(text);
+};
+writeText.oninput = () => { const full = !!writeText.value.trim(); write.classList.toggle('full', full); if (full) beam.writing(S.target); };
+$('#attachBtn').onclick = async () => {
   dialogOpen = true;
   try { await beam.browse(); } finally { dialogOpen = false; }
-});
+};
 
 // ---------- keyboard ----------
 window.addEventListener('keydown', async (e) => {
   if (recording) return recordKey(e);
-  if (e.target.closest?.('input')) return; // typing your name: Ctrl+V pastes text, Esc is the field's
+  if (e.target.closest?.('.sheet input')) return; // typing your name: Ctrl+V pastes text, Esc is the field's
   if (e.key === 'Escape') { if (document.querySelector('.sheet.open')) closeSheet(); else beam.hide(); return; }
-  if (e.ctrlKey && (e.key === 'v' || e.key === 'V')) {
+  if (e.ctrlKey && (e.key === 'v' || e.key === 'V') && e.target !== writeText) {
     e.preventDefault();
     const r = await beam.paste();
     if (r === 'empty') toast(t('Clipboard is empty'));
   }
 }, true);
 
+// In the box, text is pasted to be read over first; a picture or files go as they are.
+writeText.onpaste = async (e) => {
+  if (e.clipboardData.getData('text/plain')) return;
+  e.preventDefault();
+  if (await beam.paste() === 'empty') toast(t('Clipboard is empty'));
+};
+
 // ---------- header & settings ----------
-$('#closeBtn').onclick = $('#miniClose').onclick = () => beam.hide();
+$('#mark').innerHTML = beamMark();
+$('#closeBtn').onclick = () => beam.hide();
 $('#settingsBtn').onclick = () => openSheet('#sheet');
 for (const b of document.querySelectorAll('[data-close-sheet]')) b.onclick = closeSheet;
 function openSheet(id) {
@@ -384,6 +352,10 @@ function renderSettings() {
     $('#hotkeyHint').style.color = st.hotkeyOk ? '' : 'var(--danger)';
   }
   for (const box of document.querySelectorAll('.toggle')) box.checked = !!st[box.dataset.key];
+  $('#dragPopRow').hidden = !st.canDragPop;
+  for (const b of document.querySelectorAll('#graphicsSeg button')) b.classList.toggle('on', b.dataset.graphics === st.graphics);
+  $('#graphicsText').textContent = t(st.graphics === 'auto' ? (st.light ? 'Light suits this laptop right now' : 'Full suits this laptop')
+    : st.light ? 'Simple and still. Easiest on the laptop' : 'Glass that shows what\'s behind it');
   const subs = S.status.phoneSubs;
   $('#subsText').textContent = subs == null ? t('Checking…') : subs > 0 ? t(subs > 1 ? 'On · {n} devices' : 'On · {n} device', { n: subs }) : t('Off. Open Beam on your phone and turn them on');
   $('#subsDot').className = 'dot-status ' + (subs == null ? '' : subs > 0 ? 'on' : 'off');
@@ -411,7 +383,7 @@ function renderFriends() {
   lastFriendsKey = key;
   const rows = (...states) => people.filter((p) => states.includes(p.state)).map((p) => {
     const { sub, acts } = STANDING[p.state];
-    return `<div class="srow" data-id="${esc(p.id)}"><div class="srow-text"><div class="t">${esc(p.name)}</div>${sub ? `<div class="s">${t(sub)}</div>` : ''}</div>
+    return `<div class="srow" data-id="${esc(p.id)}"><span class="marble">${marble(p.id)}</span><div class="srow-text"><div class="t">${esc(p.name)}</div>${sub ? `<div class="s">${t(sub)}</div>` : ''}</div>
       ${acts.map(([act, label, cls]) => `<button class="pbtn ${cls}" data-friend="${act}">${t(label)}</button>`).join('')}</div>`;
   }).join('');
   $('#askRows').innerHTML = rows('received');
@@ -483,6 +455,25 @@ function renderUpdate(st) {
   btn.hidden = !['idle', 'error', 'ready'].includes(u.state);
   btn.textContent = t(u.state === 'ready' ? 'Restart now' : 'Check now');
 }
+// ---------- what's new ----------
+// What this version changed, each with a drawing made of the real thing.
+function openNews() {
+  const chip = (html, cls = '') => `<span class="nb ${cls}">${html}</span>`, some = S.targets.filter((x) => x.user).slice(0, 3).map((x) => x.key), key = S.settings.hotkey;
+  const rows = [
+    [`<span class="big">${marble(S.me?.id || 'me')}</span>`, 'Everyone has a marble', 'This is yours. It\'s what your friends see'],
+    [`<span class="keys">${key.split('+').map((k) => `<kbd>${esc(k.trim())}</kbd>`).join('')}</span>`, 'Copy something and press {key}', 'Everyone comes out at the top. Click who gets it, or press their number'],
+    S.settings.canDragPop && [`<span class="trio">${(some.length ? some : ['a', 'b', 'c']).map((k) => marble(k)).join('')}</span>`, 'Or just start dragging a file', 'They peek in at the top of the screen. Drop it on someone'],
+    [chip(DRAW.pen, 'write-it'), 'Write without opening anything', 'Point at someone and click the pencil, right-click them, or just start typing'],
+    [chip('<i></i><i></i><i></i>', 'dots'), 'Answer right in the bubble', 'What you get shows up at the upper right, and you see when they\'re writing. Hover to hold it'],
+    [`<span class="cks">${CHECKS.replace('"ck"', '"ck one"')}${CHECKS.replace('"ck"', '"ck two"')}</span>`, 'One check: sent. Two: it got there', 'Beam never tells anyone whether you\'ve read something'],
+  ].filter(Boolean);
+  $('#newsRows').innerHTML = rows.map(([pic, title, text]) => `<div class="nrow"><div class="npic">${pic}</div><div><div class="t">${esc(t(title, { key }))}</div><div class="s">${esc(t(text))}</div></div></div>`).join('');
+  openSheet('#newsSheet');
+  $('#newsSheet .sheet-body').scrollTop = 0;
+}
+$('#newsBtn').onclick = openNews;
+$('#tipsBtn').onclick = async () => { await beam.setConfig({ tips: 'again' }); toast(t('Tips will show again')); };
+
 $('#updateBtn').onclick = () => (S.settings.update.state === 'ready' ? beam.installUpdate() : beam.checkUpdates());
 
 const cleanError = (e) => tError(String(e.message || e).replace(/^Error invoking remote method '[\w:-]+': (Error: )?/, ''));
@@ -511,6 +502,11 @@ $('#langSeg').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-lang]');
   if (!b || b.classList.contains('on')) return;
   try { await beam.setMe({ lang: b.dataset.lang }); } catch (err) { toast(cleanError(err)); }
+});
+
+$('#graphicsSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-graphics]');
+  if (b && !b.classList.contains('on')) beam.setConfig({ graphics: b.dataset.graphics });
 });
 
 for (const box of document.querySelectorAll('.toggle')) {
@@ -583,4 +579,3 @@ $('#clearBtn').onclick = async () => {
 $('#quitBtn').onclick = () => beam.quit();
 
 paintIcons();
-idleText();

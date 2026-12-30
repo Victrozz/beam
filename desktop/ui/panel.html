@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>Beam</title>
+<link rel="stylesheet" href="float.css">
 <link rel="stylesheet" href="panel.css">
 </head>
 <body>
-  <div id="card" class="card">
+  <div id="card" class="card glass rim">
     <header class="head">
-      <div class="brand"><span class="logo"></span><span>beam</span></div>
+      <span class="mark" id="mark"></span><b class="word">Beam</b>
       <div class="conn" id="conn"><i></i><span>Connecting…</span></div>
       <div class="head-actions">
         <button class="icon-btn" id="settingsBtn" title="Settings" data-icon="gear"></button>
@@ -17,26 +18,7 @@
       </div>
     </header>
 
-    <section class="drop" id="drop" data-state="idle">
-      <div class="aurora"><i></i><i></i><i></i></div>
-      <div class="drop-inner">
-        <div class="orb">
-          <svg class="ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="29"/></svg>
-          <span class="glyph g-idle" data-icon="arrowUp"></span>
-          <span class="glyph g-done" data-icon="check"></span>
-          <span class="glyph g-error" data-icon="alert"></span>
-        </div>
-        <div class="drop-title" id="dropTitle">Drop to send</div>
-        <div class="drop-sub" id="dropSub">to your phone · <kbd>Ctrl</kbd><kbd>V</kbd> to paste · click to browse</div>
-      </div>
-    </section>
-
-    <button class="mini-close" id="miniClose" title="Close" data-icon="x"></button>
-
-    <section class="targets" id="targets">
-      <div class="tgroup"><div class="tgroup-t">My devices</div><div class="chips" id="myTargets"></div></div>
-      <div class="tgroup"><div class="tgroup-t">Friends</div><div class="chips" id="friendTargets"></div></div>
-    </section>
+    <section class="who" id="who"></section>
 
     <section class="recent">
       <div class="recent-head">
@@ -49,6 +31,13 @@
       </div>
       <div class="list" id="list"></div>
     </section>
+
+    <div class="now" id="now" role="status" data-state="idle"><span id="nowText"></span></div>
+    <form class="write" id="write">
+      <button type="button" class="round" id="attachBtn" title="Choose files" data-icon="plus"></button>
+      <input id="writeText" autocomplete="off" maxlength="4000">
+      <button class="round send" id="sendBtn" title="Send" data-icon="arrowUp"></button>
+    </form>
 
     <section class="sheet" id="sheet" aria-hidden="true">
       <div class="sheet-head">
@@ -107,9 +96,21 @@
             <input type="checkbox" class="toggle" data-key="copyText">
           </label>
           <label class="srow toggle-row">
-            <div class="srow-text"><div class="t">Notify me when something arrives</div></div>
+            <div class="srow-text"><div class="t">Notify me when something arrives</div><div class="s">A bubble you can answer, at the upper right</div></div>
             <input type="checkbox" class="toggle" data-key="notify">
           </label>
+          <label class="srow toggle-row" id="dragPopRow">
+            <div class="srow-text"><div class="t">Pop out when I drag something</div><div class="s">Your phone and friends peek in at the top edge</div></div>
+            <input type="checkbox" class="toggle" data-key="dragPop">
+          </label>
+          <label class="srow toggle-row">
+            <div class="srow-text"><div class="t">Practice friend</div><div class="s">Echo answers you, only on this laptop</div></div>
+            <input type="checkbox" class="toggle" data-key="practice">
+          </label>
+          <div class="srow">
+            <div class="srow-text"><div class="t">Graphics</div><div class="s" id="graphicsText"></div></div>
+            <div class="seg" id="graphicsSeg"><button data-graphics="auto">Auto</button><button data-graphics="full">Full</button><button data-graphics="light">Light</button></div>
+          </div>
         </div>
 
         <div class="sec">
@@ -130,6 +131,14 @@
             <div class="srow-text"><div class="t" id="versionText">Beam</div><div class="s" id="updateText">Updates itself</div></div>
             <button class="pbtn" id="updateBtn" hidden>Check now</button>
           </div>
+          <div class="srow">
+            <div class="srow-text"><div class="t">What's new</div><div class="s">What this version changed</div></div>
+            <button class="pbtn" id="newsBtn">See it</button>
+          </div>
+          <div class="srow">
+            <div class="srow-text"><div class="t">Tips</div><div class="s">Short lines that go once you've learned them</div></div>
+            <button class="pbtn" id="tipsBtn">Show again</button>
+          </div>
         </div>
 
         <div class="sheet-foot">
@@ -137,6 +146,14 @@
           <button class="pbtn ghost" id="quitBtn">Quit Beam</button>
         </div>
       </div>
+    </section>
+
+    <section class="sheet" id="newsSheet" aria-hidden="true">
+      <div class="sheet-head">
+        <button class="icon-btn" data-close-sheet data-icon="back" title="Back"></button>
+        <span>What's new</span>
+      </div>
+      <div class="sheet-body" id="newsRows"></div>
     </section>
 
     <section class="sheet" id="friendsSheet" aria-hidden="true">
@@ -176,6 +193,8 @@
     <div class="toast" id="toast"></div>
   </div>
   <script src="i18n.js"></script>
+  <script src="marble.js"></script>
+  <script src="kit.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

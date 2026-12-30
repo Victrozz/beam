@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no, interactive-widget=resizes-content">
 <title>Beam</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -11,28 +11,27 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Beam">
-<meta name="theme-color" content="#f6f5fb" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0d0c12" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07222b">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
   <!-- Onboarding: add to Home Screen (iOS Safari only) -->
-  <section id="install" class="screen onboarding" hidden>
-    <div class="aurora"><i></i><i></i><i></i></div>
+  <section id="install" class="onboarding" hidden>
     <div class="onb-body">
-      <div class="logo"><span></span></div>
+      <div class="cluster"></div>
       <h1>Beam</h1>
       <p class="lead">Send things between your iPhone and laptop in one tap.</p>
-      <div class="onb-card" id="notSafari">
+      <div class="onb-card glass" id="notSafari">
         <p class="onb-title">First, open this page in Safari</p>
         <ol class="onb-steps">
           <li><span class="step-ico" data-icon="copy"></span><button class="btn primary" id="copyForSafari"><span data-icon="copy"></span>Copy link</button></li>
           <li><span class="step-ico" data-icon="globe"></span><span>Open <b>Safari</b>, the blue compass</span></li>
-          <li><span class="step-ico" data-icon="clipboard"></span><span>Paste the link in the address bar and go</span></li>
+          <li><span class="step-ico" data-icon="paste"></span><span>Paste the link in the address bar and go</span></li>
         </ol>
         <p class="fine">Beam is added to your iPhone from Safari. That way it works like an app and can notify you.</p>
       </div>
-      <div class="onb-card" id="inSafari">
+      <div class="onb-card glass" id="inSafari">
         <p class="onb-title">Now, add it to your Home Screen</p>
         <ol class="onb-steps">
           <li><span class="step-ico" data-icon="share"></span><span>Tap <b>Share</b>. If you don't see it, tap <b>···</b> first</span></li>
@@ -47,22 +46,20 @@
   </section>
 
   <!-- Onboarding: pairing -->
-  <section id="pair" class="screen onboarding" hidden>
-    <div class="aurora"><i></i><i></i><i></i></div>
+  <section id="pair" class="onboarding" hidden>
     <div class="onb-body">
-      <div class="logo"><span></span></div>
+      <div class="cluster"></div>
       <h1>Pair your laptop</h1>
       <p class="lead">Type the code Beam shows on your laptop. To get a new one: Beam → <b>Settings</b> → <b>Pair a phone</b>.</p>
-      <input id="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••">
+      <input id="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-label="Code">
       <button class="btn primary wide" id="pairBtn">Pair</button>
     </div>
   </section>
 
   <!-- Onboarding: notifications, right after pairing -->
-  <section id="notify" class="screen onboarding" hidden>
-    <div class="aurora"><i></i><i></i><i></i></div>
+  <section id="notify" class="onboarding" hidden>
     <div class="onb-body">
-      <div class="big-ico" data-icon="bell"></div>
+      <div class="cluster" data-over="bell"></div>
       <h1>Turn on notifications</h1>
       <p class="lead">So your phone tells you when something arrives. Without them, you only find out by opening Beam.</p>
       <button class="btn primary wide" id="notifyOn">Turn them on</button>
@@ -72,189 +69,190 @@
   </section>
 
   <!-- Onboarding: Home Screen on Android, where it isn't needed for notifications -->
-  <section id="addapp" class="screen onboarding" hidden>
-    <div class="aurora"><i></i><i></i><i></i></div>
+  <section id="addapp" class="onboarding" hidden>
     <div class="onb-body">
-      <div class="big-ico" data-icon="appIcon"></div>
+      <div class="cluster"></div>
       <h1>Add Beam to your Home Screen</h1>
       <p class="lead">It opens like any other app, and you'll always find it.</p>
       <button class="btn primary wide" id="addNow" hidden>Add it</button>
-      <p class="onb-card" id="addHow">In your browser, tap <b>⋮</b> → <b>Add to Home screen</b> or <b>Install app</b>.</p>
+      <p class="onb-card glass" id="addHow">In your browser, tap <b>⋮</b> → <b>Add to Home screen</b> or <b>Install app</b>.</p>
       <button class="link-btn" id="addLater">Continue</button>
     </div>
   </section>
 
-  <!-- Main app -->
-  <section id="main" class="screen" hidden>
-    <div class="tabs">
-      <!-- INBOX -->
-      <section class="tab" id="tab-inbox" hidden>
-        <header class="large-title">
-          <h1>Inbox</h1>
-          <div class="seg" id="filter">
-            <button data-filter="all" class="on">All</button>
-            <button data-filter="in">Received</button>
-            <button data-filter="out">Sent</button>
-          </div>
-        </header>
-        <div id="feed" class="feed"></div>
-      </section>
-
-      <!-- SEND -->
-      <section class="tab" id="tab-send">
-        <header class="large-title">
-          <h1>Send</h1>
-          <span class="pill" id="laptopPill"><i></i><span>Checking…</span></span>
-        </header>
-
-        <div id="targets">
-          <h2 class="targets-t">My devices</h2>
-          <div class="targets" id="myTargets"></div>
-          <h2 class="targets-t">Friends</h2>
-          <div class="targets" id="friendTargets"></div>
-        </div>
-
-        <label class="hero">
-          <div class="aurora"><i></i><i></i><i></i></div>
-          <div class="hero-inner">
-            <div class="hero-ico" data-icon="arrowUp"></div>
-            <div class="hero-title" id="heroTitle">Send to laptop</div>
-            <div class="hero-sub">Photos, videos, files</div>
-          </div>
-          <input type="file" id="fileInput" multiple>
-        </label>
-
-        <div class="quick">
-          <button class="tile" id="pasteBtn"><span data-icon="clipboard"></span>Paste</button>
-          <button class="tile" id="textBtn"><span data-icon="text"></span>Text</button>
-          <label class="tile"><span data-icon="camera"></span><div>Camera</div><input type="file" id="cameraInput" accept="image/*" capture="environment"></label>
-        </div>
-
-        <div class="composer" id="composer" hidden>
-          <textarea id="text" rows="3" placeholder="Type or paste text…"></textarea>
-          <div class="composer-row">
-            <button class="btn ghost" id="cancelText">Cancel</button>
-            <button class="btn primary" id="sendTextBtn" disabled>Send text</button>
-          </div>
-        </div>
-
-        <div id="uploads" class="uploads"></div>
-      </section>
-
-      <!-- SETTINGS -->
-      <section class="tab" id="tab-settings" hidden>
-        <header class="large-title"><h1>Settings</h1></header>
-
-        <h2 class="group-title">Notifications</h2>
-        <div class="group">
-          <div class="row">
-            <span class="row-ico" data-icon="bell" style="--c:#ff5b7f"></span>
-            <div class="row-main"><div>Notifications</div><div class="row-sub" id="notifSub">…</div></div>
-            <button class="btn small primary" id="notifBtn" hidden>Turn on</button>
-          </div>
-          <button class="row" id="testBtn">
-            <span class="row-ico" data-icon="spark" style="--c:#a65bff"></span>
-            <div class="row-main">Send a test notification</div>
-            <span class="chev" data-icon="chevron"></span>
-          </button>
-        </div>
-
-        <h2 class="group-title">Share from any app</h2>
-        <div class="group">
-          <button class="row" id="guideBtn">
-            <span class="row-ico" data-icon="share" style="--c:#5b6cff"></span>
-            <div class="row-main"><div>Add Beam to the Share button</div><div class="row-sub">2-minute setup with Shortcuts</div></div>
-            <span class="chev" data-icon="chevron"></span>
-          </button>
-        </div>
-
-        <h2 class="group-title">Account</h2>
-        <div class="group">
-          <div class="row">
-            <span class="row-ico" data-icon="user" style="--c:#ff9f1c"></span>
-            <div class="row-main"><div id="meName">…</div></div>
-          </div>
-          <div class="row">
-            <span class="row-ico" data-icon="globe" style="--c:#5b6cff"></span>
-            <div class="row-main"><div>Language</div><div class="row-sub">On this phone and your laptop</div></div>
-            <div class="seg" id="langSeg"><button data-lang="es">Español</button><button data-lang="en">English</button></div>
-          </div>
-        </div>
-
-        <h2 class="group-title">Laptop</h2>
-        <div class="group">
-          <div class="row">
-            <span class="row-ico" data-icon="laptop" style="--c:#2bb673"></span>
-            <div class="row-main"><div>Your laptop</div><div class="row-sub" id="laptopSub">…</div></div>
-          </div>
-          <button class="row" id="unpairBtn">
-            <span class="row-ico" data-icon="unlink" style="--c:#8e8c99"></span>
-            <div class="row-main danger">Unpair this phone</div>
-          </button>
-        </div>
-        <p class="footnote">Everything is deleted from the server 24 hours after it's sent.</p>
-      </section>
+  <!-- Home: one row per person -->
+  <main id="main" class="page" hidden>
+    <div class="col">
+      <header class="home-head">
+        <span id="mark"></span>
+        <h1>Beam</h1>
+        <span class="net" id="net" hidden>No connection</span>
+        <button class="round" id="settingsBtn" data-icon="gear" aria-label="Settings"></button>
+      </header>
+      <div class="news" id="news" hidden>
+        <button id="newsOpen"><span class="face" id="newsFace"></span><span><b>Beam has a new look</b><span>See what's new</span></span></button>
+        <button class="round" id="newsClose" data-icon="x" aria-label="Close"></button>
+      </div>
+      <div id="rows"></div>
+      <button class="row add" id="addFriends"><span class="face" data-icon="plus"></span><span class="add-t">Add friends</span><b class="badge" id="askBadge" hidden></b></button>
     </div>
+  </main>
 
-    <nav class="tabbar">
-      <button data-tab="inbox"><span class="tb-ico" data-icon="inbox"></span><span>Inbox</span><b class="badge" id="badge" hidden></b></button>
-      <button data-tab="send" class="on"><span class="tb-ico" data-icon="send"></span><span>Send</span><b class="badge" id="askBadge" hidden></b></button>
-      <button data-tab="settings"><span class="tb-ico" data-icon="gear"></span><span>Settings</span></button>
-    </nav>
+  <!-- A conversation -->
+  <section id="chat" class="page side" hidden>
+    <div id="log"><div class="col" id="bubbles"></div></div>
+    <header class="chat-head">
+      <button class="round frost" id="back" data-icon="back" aria-label="Back"></button>
+      <div class="who frost"><span class="face" id="chatFace"></span><div><h2 id="chatName"></h2><p id="chatSub" hidden></p></div></div>
+    </header>
+    <div class="foot">
+      <div id="say" class="frost">
+        <button type="button" class="tool" id="pickBtn" data-icon="photo" aria-label="Photos and files"></button>
+        <textarea id="text" rows="1" autocomplete="off" enterkeyhint="enter"></textarea>
+        <div class="tools">
+          <button type="button" class="tool" id="pasteBtn" data-icon="paste" aria-label="Paste"></button>
+          <button type="button" class="tool" id="cameraBtn" data-icon="camera" aria-label="Camera"></button>
+          <button type="button" class="tool" id="sendBtn" data-icon="send" aria-label="Send"></button>
+        </div>
+      </div>
+      <p class="gone frost" id="gone" hidden>You're not friends on Beam anymore</p>
+    </div>
   </section>
 
-  <!-- Image viewer -->
-  <div class="viewer" id="viewer" hidden>
-    <button class="viewer-close" id="viewerClose" data-icon="x" aria-label="Close"></button>
-    <img id="viewerImg" alt="">
-    <div class="viewer-bar">
-      <button class="btn primary" id="viewerSave"><span data-icon="download"></span>Save / Share</button>
+  <!-- Settings -->
+  <div class="sheet" id="settings" hidden>
+    <header class="sheet-head">
+      <h2>Settings</h2>
+      <button class="btn small" id="settingsClose">Done</button>
+    </header>
+    <div class="sheet-body">
+      <h3 class="group-title">Notifications</h3>
+      <div class="group glass">
+        <div class="item">
+          <span class="step-ico" data-icon="bell"></span>
+          <div class="item-main"><div>Notifications</div><div class="item-sub" id="notifSub">…</div></div>
+          <button class="btn small primary" id="notifBtn" hidden>Turn on</button>
+        </div>
+        <button class="item" id="testBtn">
+          <span class="step-ico" data-icon="spark"></span>
+          <div class="item-main">Send a test notification</div>
+          <span class="chev" data-icon="chevron"></span>
+        </button>
+      </div>
+
+      <h3 class="group-title">Share from any app</h3>
+      <div class="group glass">
+        <button class="item" id="guideBtn">
+          <span class="step-ico" data-icon="share"></span>
+          <div class="item-main"><div>Add Beam to the Share button</div><div class="item-sub">2-minute setup with Shortcuts</div></div>
+          <span class="chev" data-icon="chevron"></span>
+        </button>
+      </div>
+
+      <h3 class="group-title">Account</h3>
+      <div class="group glass">
+        <div class="item">
+          <span class="face" id="meFace"></span>
+          <div class="item-main"><div id="meName">…</div></div>
+        </div>
+        <div class="item">
+          <span class="step-ico" data-icon="globe"></span>
+          <div class="item-main"><div>Language</div><div class="item-sub">On this phone and your laptop</div></div>
+          <div class="seg" id="langSeg"><button data-lang="es">Español</button><button data-lang="en">English</button></div>
+        </div>
+      </div>
+
+      <h3 class="group-title">Laptop</h3>
+      <div class="group glass">
+        <div class="item">
+          <span class="step-ico" data-icon="laptop"></span>
+          <div class="item-main"><div>Your laptop</div><div class="item-sub" id="laptopSub" hidden></div></div>
+        </div>
+        <button class="item" id="unpairBtn">
+          <span class="step-ico bad" data-icon="unlink"></span>
+          <div class="item-main danger">Unpair this phone</div>
+        </button>
+      </div>
+      <div class="group glass alone">
+        <button class="item" id="newsBtn">
+          <span class="step-ico" data-icon="spark"></span>
+          <div class="item-main">What's new</div>
+          <span class="chev" data-icon="chevron"></span>
+        </button>
+      </div>
+      <p class="footnote">Everything is deleted from the server 24 hours after it's sent.</p>
+    </div>
+  </div>
+
+  <!-- What's new. The drawings are the app's own pieces, filled in by app.js -->
+  <div class="sheet" id="newsSheet" hidden>
+    <header class="sheet-head">
+      <h2>What's new</h2>
+      <button class="btn small" id="newsDone">Done</button>
+    </header>
+    <div class="sheet-body">
+      <div class="what yours glass"><span class="face" id="myMarble"></span><div><h3>Everyone has a marble</h3><p>This is yours.</p></div></div>
+      <div class="what glass"><div class="art" aria-hidden="true">
+        <div class="line me"><div class="bub"><p>Hi!</p></div></div>
+        <div class="line in"><div class="bub" data-icon="photo"></div><span class="face" data-who="u-ana"></span></div>
+      </div><div><h3>A conversation with each person</h3><p>Write, send photos or use the camera, all in one place.</p></div></div>
+      <div class="what glass"><div class="art" aria-hidden="true">
+        <div class="line me"><div class="bub"><i></i><span data-checks="1"></span></div></div>
+        <div class="line me"><div class="bub"><i></i><span data-checks="2"></span></div></div>
+      </div><div><h3>One check: sent. Two: it arrived</h3></div></div>
+      <div class="what glass"><div class="art" aria-hidden="true">
+        <div class="line in dots"><div class="bub"><p><i></i><i></i><i></i></p></div><span class="face" data-who="u-marta"></span></div>
+      </div><div><h3>Three dots while they're writing</h3></div></div>
+      <div class="what glass"><div class="art" aria-hidden="true">
+        <div class="line me"><div class="bub"><i></i></div></div>
+        <div class="held"><span data-icon="copy"></span><span data-icon="download"></span><span data-icon="trash"></span></div>
+      </div><div><h3>Hold a message to copy, save or delete it</h3><p>And slide right with your finger to go back.</p></div></div>
     </div>
   </div>
 
   <!-- Friends: requests, who you can add, who you have -->
   <div class="sheet" id="friendsSheet" hidden>
-    <div class="sheet-head">
+    <header class="sheet-head">
       <h2>Friends</h2>
-      <button class="btn small ghost" id="friendsClose">Done</button>
-    </div>
+      <button class="btn small" id="friendsClose">Done</button>
+    </header>
     <div class="sheet-body" id="people"></div>
   </div>
 
   <!-- Share-button guide -->
   <div class="sheet" id="guide" hidden>
-    <div class="sheet-head">
+    <header class="sheet-head">
       <h2>Add to the Share button</h2>
-      <button class="btn small ghost" id="guideClose">Done</button>
-    </div>
+      <button class="btn small" id="guideClose">Done</button>
+    </header>
     <div class="sheet-body">
       <p class="lead small">Apple doesn't let web apps appear in the Share button, so we'll make a tiny Shortcut that does the sending. You only do this once.</p>
 
-      <div class="step"><div class="num">1</div><div class="step-main">
+      <div class="step glass"><div class="num">1</div><div class="step-main">
         <div class="step-title">Copy your private link</div>
         <p>It already contains your key, so keep it to yourself.</p>
         <button class="btn primary" id="copyLinkBtn"><span data-icon="copy"></span>Copy link</button>
       </div></div>
 
-      <div class="step"><div class="num">2</div><div class="step-main">
+      <div class="step glass"><div class="num">2</div><div class="step-main">
         <div class="step-title">Create a new Shortcut</div>
         <p>Tap the name at the top, choose <b>Rename</b>, and call it <b>Send to Laptop</b>.</p>
         <a class="btn" href="shortcuts://create-shortcut"><span data-icon="spark"></span>Open Shortcuts</a>
       </div></div>
 
-      <div class="step"><div class="num">3</div><div class="step-main">
+      <div class="step glass"><div class="num">3</div><div class="step-main">
         <div class="step-title">Show it in the Share button</div>
         <p>Tap the name at the top again → <b>Details</b> → turn on <b>Show in Share Sheet</b> → <b>Done</b>.</p>
         <div class="mock"><div class="mock-row"><span>Show in Share Sheet</span><span class="mock-switch on"></span></div></div>
       </div></div>
 
-      <div class="step"><div class="num">4</div><div class="step-main">
+      <div class="step glass"><div class="num">4</div><div class="step-main">
         <div class="step-title">Add “Get Contents of URL”</div>
         <p>Tap <b>Search Actions</b> at the bottom, search <b>Get Contents of URL</b> and tap it. Tap the blue <b>URL</b> and paste your link.</p>
         <div class="mock"><div class="mock-action"><span class="mock-glyph" data-icon="globe"></span>Get contents of <span class="mock-var">beam…workers.dev</span></div></div>
       </div></div>
 
-      <div class="step"><div class="num">5</div><div class="step-main">
+      <div class="step glass"><div class="num">5</div><div class="step-main">
         <div class="step-title">Set it to send the file</div>
         <p>Tap the <b>›</b> arrow on that action, then set:</p>
         <div class="mock">
@@ -265,19 +263,33 @@
         <p class="fine">Tap <b>Add new field</b> → <b>File</b>. Type <b>file</b> as the key. Tap the value and pick <b>Shortcut Input</b>.</p>
       </div></div>
 
-      <div class="step"><div class="num">6</div><div class="step-main">
+      <div class="step glass"><div class="num">6</div><div class="step-main">
         <div class="step-title">Try it</div>
         <p>Open Photos, pick a photo, tap <b>Share</b> → <b>Send to Laptop</b>. The first time, iPhone asks to allow the connection: tap <b>Always Allow</b>.</p>
       </div></div>
 
-      <div class="tip">
+      <div class="tip glass">
         <b>Want to send Safari links too?</b> Make a second Shortcut called <b>Send Link to Laptop</b> the same way, but in step 5 add a <b>Text</b> field (key <b>text</b>) instead of a File field.
       </div>
     </div>
   </div>
 
-  <div id="toast"></div>
+  <!-- Image viewer -->
+  <div class="viewer" id="viewer" hidden>
+    <button class="round" id="viewerClose" data-icon="x" aria-label="Close"></button>
+    <img id="viewerImg" alt="">
+    <button class="btn primary" id="viewerSave"><span data-icon="download"></span>Save / Share</button>
+  </div>
+
+  <!-- What you can do with a bubble, and questions -->
+  <div class="menu" id="menu" hidden><div class="menu-card glass" id="menuCard" role="dialog"></div></div>
+
+  <div id="toast" role="status"></div>
+  <input type="file" class="picker" id="fileInput" multiple tabindex="-1" aria-hidden="true">
+  <input type="file" class="picker" id="cameraInput" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
   <script src="/i18n.js"></script>
+  <script src="/marble.js"></script>
+  <script src="/kit.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

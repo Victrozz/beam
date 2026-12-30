@@ -2,7 +2,6 @@
 const $ = (s) => document.querySelector(s);
 const P = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICONS = {
-  arrowUp: P('<path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/>'),
   check: P('<path d="M20 6 9 17l-5-5"/>'),
   x: P('<path d="M18 6 6 18M6 6l12 12"/>'),
   laptop: P('<rect x="4" y="4" width="16" height="11" rx="2"/><path d="M2 19h20"/>'),
@@ -14,6 +13,17 @@ const ICONS = {
   alert: P('<path d="M12 8v5M12 16.5h.01"/><circle cx="12" cy="12" r="9.5"/>'),
 };
 for (const n of document.querySelectorAll('[data-icon]')) n.insertAdjacentHTML('afterbegin', ICONS[n.dataset.icon] || '');
+// Beam's marble is the logo, and a few made-up people's rest around it in the silk of the first and last steps.
+// [who (null is Beam), size, how far right of the middle, how high it rests], back to front.
+const RESTING = [
+  ['sol', 36, -148, 26], ['mar', 30, 150, 52], ['leo', 70, -82, 22], ['bea', 62, 80, 30], ['marta', 44, 128, 16], [null, 104, 0, 20],
+];
+$('.logo').innerHTML = beamMark();
+for (const hero of document.querySelectorAll('.hero')) {
+  const scale = hero.classList.contains('small') ? 0.8 : 1;
+  hero.innerHTML = RESTING.map(([id, size, x, y], i) => `<i class="marble" style="width:${size * scale}px;height:${size * scale}px;`
+    + `margin-left:${(x - size / 2) * scale}px;bottom:${y * scale}px;animation-delay:${-i * 1.3}s">${id ? marble(id) : beamMark()}</i>`).join('');
+}
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cleanError = (e) => tError(String(e.message || e).replace(/^Error invoking remote method '[\w:-]+': (Error: )?/, ''));
 

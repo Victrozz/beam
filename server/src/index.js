@@ -178,8 +178,10 @@ export class Hub extends DurableObject {
     if (path === '/api/ws') {
       if (req.headers.get('upgrade') !== 'websocket') return json({ error: 'expected websocket' }, 426);
       const [client, server] = Object.values(new WebSocketPair());
-      this.ctx.acceptWebSocket(server, ['laptop', `laptop:${me.id}`]);
-      const version = this.kvGet('release'); // a laptop that was off or asleep missed the announcement
+      // An open phone app is connected too, so things and "writing…" show up at once; only a laptop gets versions.
+      const dev = url.searchParams.get('dev') === 'phone' ? 'phone' : 'laptop';
+      this.ctx.acceptWebSocket(server, [dev, `${dev}:${me.id}`]);
+      const version = dev === 'laptop' && this.kvGet('release'); // a laptop that was off or asleep missed the announcement
       if (version) server.send(JSON.stringify({ type: 'update', version }));
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -255,7 +257,7 @@ export class Hub extends DurableObject {
     if (path === '/api/items' && m === 'GET') {
       // The phone's feed: what reached this user's phone, and what their phone sent.
       // Things from friends also wait for the laptop, so the phone having them is noted apart from the laptop's ack.
-      this.sql.exec('UPDATE items SET phone_got = 1 WHERE to_user = ? AND to_dev = ? AND phone_got IS NULL', me.id, ANY);
+      this.tellGot(this.sql.exec('UPDATE items SET phone_got = 1 WHERE to_user = ? AND to_dev = ? AND phone_got IS NULL RETURNING id, from_user, delivered', me.id, ANY).toArray().filter(i => !i.delivered));
       return json(this.sql.exec(`
         SELECT i.id, i.kind, i.name, i.mime, i.size, i.text, i.created, (i.delivered OR i.phone_got IS NOT NULL) AS delivered,
           i.from_user, i.to_user, i.from_dev, i.to_dev, f.name AS from_name, t.name AS to_name
@@ -280,7 +282,10 @@ export class Hub extends DurableObject {
       const item = this.sql.exec('SELECT * FROM items WHERE id = ? AND (to_user = ? OR from_user = ?)', id, me.id, me.id).toArray()[0];
       if (!item) return json({ error: 'not found' }, 404);
       if (ack && m === 'POST') {
-        if (item.to_user === me.id) this.sql.exec('UPDATE items SET delivered = 1 WHERE id = ?', id);
+        if (item.to_user === me.id) {
+          this.sql.exec('UPDATE items SET delivered = 1 WHERE id = ?', id);
+          if (item.to_dev === ANY && !item.delivered && item.phone_got === null) this.tellGot([item]);
+        }
         return json({ ok: true });
       }
       if (m === 'DELETE') {
@@ -325,6 +330,21 @@ export class Hub extends DurableObject {
   }
 
   subCount(userId) { return this.sql.exec('SELECT COUNT(*) AS n FROM subs WHERE user_id = ?', userId).one().n; }
+  // Tells whoever sent these that they've arrived, so what was waiting gets its second check. Once per thing, on the first of
+  // the friend's devices to have it: when it arrived, never which device. (4.0 listens for this; older laptops ignore it.)
+  tellGot(items) {
+    const byUser = new Map();
+    for (const i of items) if (i.from_user) byUser.set(i.from_user, [...(byUser.get(i.from_user) || []), i.id]);
+    for (const [user, ids] of byUser) this.tell(user, { type: 'got', ids });
+  }
+
+  // Every device this person has open right now. Says whether there was one.
+  tell(userId, message) {
+    const sockets = [...this.ctx.getWebSockets(`laptop:${userId}`), ...this.ctx.getWebSockets(`phone:${userId}`)];
+    for (const ws of sockets) try { ws.send(JSON.stringify(message)); } catch {}
+    return sockets.length > 0;
+  }
+
   laptopOnline(userId) { return this.ctx.getWebSockets(`laptop:${userId}`).length > 0; }
 
   // Only names: which devices a friend has, and whether they're on, is nobody else's business.
@@ -362,7 +382,7 @@ export class Hub extends DurableObject {
   // Tells open laptops to refresh their list of people ("presence" is what 3.x listens for): these people's and the
   // owner's, whose friends manager shows everyone; or everybody's when a name changes or someone joins.
   friendsChanged(...ids) {
-    const tags = ids.length ? [...new Set([...ids, this.owner])].map(id => `laptop:${id}`) : ['laptop'];
+    const tags = ids.length ? [...new Set([...ids, this.owner])].flatMap(id => [`laptop:${id}`, `phone:${id}`]) : ['laptop', 'phone'];
     for (const tag of tags) for (const ws of this.ctx.getWebSockets(tag)) {
       try { ws.send(JSON.stringify({ type: 'presence' })); } catch {}
     }
@@ -453,7 +473,7 @@ export class Hub extends DurableObject {
 
     await this.armCleanup();
     const ids = items.map(i => i.id);
-    let laptopOnline = false, pushed = 0;
+    let laptopOnline = false, phoneOpen = false, pushed = 0;
     if (to !== 'phone') {
       const sockets = this.ctx.getWebSockets(`laptop:${target.id}`);
       laptopOnline = sockets.length > 0;
@@ -462,6 +482,7 @@ export class Hub extends DurableObject {
       }
     }
     if (to !== 'laptop') {
+      for (const ws of this.ctx.getWebSockets(`phone:${target.id}`)) try { ws.send(JSON.stringify({ type: 'item' })); phoneOpen = true; } catch {}
       const n = items.length;
       const first = items[0];
       const say = PUSH[this.account(target.id).lang];
@@ -472,7 +493,7 @@ export class Hub extends DurableObject {
     // Tell the sender whether anyone will actually notice, so it can warn instead of failing silently.
     // For a friend that's one answer for the person, never which device; 3.1 and older read it from the other two fields.
     if (to === ANY) {
-      const reached = laptopOnline || pushed > 0;
+      const reached = laptopOnline || phoneOpen || pushed > 0;
       return json({ ok: true, ids, reached, laptopOnline: reached, pushed: reached ? 1 : 0 });
     }
     return json({ ok: true, ids, ...(to === 'phone' ? { pushed } : { laptopOnline }) });
@@ -509,7 +530,15 @@ export class Hub extends DurableObject {
     if (left) await this.ctx.storage.setAlarm(now + 3600 * 1000);
   }
 
-  webSocketMessage() {}
+  // The only thing a device says here (pings are answered on their own) is that you're writing to a friend. It's passed on
+  // to them and kept nowhere. Friends only, and it carries who, not what.
+  webSocketMessage(ws, message) {
+    let m;
+    try { m = JSON.parse(message); } catch { return; }
+    if (m?.type !== 'typing' || typeof m.to !== 'string') return;
+    const me = this.ctx.getTags(ws).find(tag => tag.includes(':'))?.replace(/^\w+:/, '');
+    if (me && this.friends({ id: me }).some(f => f.id === m.to)) this.tell(m.to, { type: 'typing', from: me });
+  }
   webSocketClose(ws, code) {
     try { ws.close(code, 'bye'); } catch {}
   }

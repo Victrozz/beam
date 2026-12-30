@@ -13,17 +13,24 @@ Your phone doesn't install anything from a store: Beam on the phone is a web app
 ## Using it
 
 **Laptop → phone or friend**
-- Press **Ctrl+Alt+B** (or click the tray icon). The Beam panel opens at the bottom right.
-- Pick who gets it with the buttons under the drop zone: **My phone**, or a friend by name. Things for a friend reach both their laptop and their phone.
-- Drop files or folders on it, press **Ctrl+V** to paste a file, screenshot or text, or click the drop zone to browse. Folders are zipped.
+- **Copy, then press Ctrl+Alt+B.** Your phone and a glass marble for each friend come down from the top edge, already holding what you copied (text, a screenshot, files). Click who gets it, press their number, or press **Enter** for whoever you sent to last. To write instead, point at someone and click the pencil, right-click them, or just start typing: it goes to whoever is lit.
+- **Or drag anything to the top of the screen.** They peek in while you drag, and pop out when you come close. Drop it on whoever gets it. Until you head up there they let everything through, and Settings → **Pop out when I drag something** turns it off.
+- One check means sent, two that it reached them (never that they read it). Things for a friend reach both their laptop and their phone. Folders are zipped.
+- **Pull the row down** (the handle under it, the mouse wheel or ↓), press **Ctrl+Alt+B** again, or click the tray icon to open the Beam window: everything sent and received, friends and settings. You can write there too, or drop files on whoever gets them.
+- Launching Beam again does the same as the shortcut, so a key of your laptop set to open Beam works too.
 - Or right-click a file → **Send to → My phone (Beam)** / **Diego (Beam)** / … On Windows 11 that's under *Show more options*.
 
 **Phone → laptop or friend**
-- In Beam on the phone: **Send** tab → pick who gets it at the top → photos, files, **Paste**, **Text** or **Camera**.
+- Beam on the phone opens with your laptop and your friends. The button on the right of each one sends them photos or files straight away; tap their name for the conversation, to write, paste or use the camera.
+- Hold something in a conversation to copy, save or delete it. Everything there is gone after 24 hours.
 - From any app's Share button: set it up once in **Settings → Add Beam to the Share button** (iPhone).
+- To look around without writing to anyone, open Beam's address with `?demo` at the end: made-up friends, and nothing leaves the page (`server/public/demo.js`).
 
 **Receiving**
-- You get a notification saying who it's from. Text is copied to the clipboard automatically. Files stay in Beam until you **drag them out**, **Copy** them (then Ctrl+V anywhere), **Save to Downloads** or **Open** them.
+- It floats in as a bubble at the upper right. Answer it right there, copy it, drag it out, or double-click to open it. It leaves by itself once you've had time to read it; hover to hold it, click to keep it. Text is also copied to the clipboard automatically.
+- Three hopping dots show while a friend is writing back, in a conversation you have open. Beam only says that they're writing, never what, and only to friends.
+- If you miss it, their marble waits at the right edge for 5 minutes: click it to see the message, or throw it off the screen. Everything stays in the Beam window either way, where files can also be **saved to Downloads**.
+- In full screen, while presenting or with Do not disturb on, it's a normal Windows notification instead.
 
 **Friends**
 - You can send things to your friends: whoever invited you, the people you invited, and anyone who accepts your friend request. To bring in someone new: **+ Add friends**, at the end of your friends → **Invite a friend**. It copies a link that works once, for 14 days. Send it to them.
@@ -44,7 +51,7 @@ Your phone doesn't install anything from a store: Beam on the phone is a web app
 | folder | what |
 |---|---|
 | `server/` | Cloudflare Worker: API, accounts and invites (`src/index.js`), push notifications (`src/push.js`), the phone web app and the invite page (`public/`) |
-| `desktop/` | Windows app: `main.js` (tray, hotkey, send queue, receiving, setup), `ui/panel.*` (the panel), `ui/setup.*` (first-run setup), `build/` (installer hooks) |
+| `desktop/` | Windows app: `main.js` (tray, hotkey, send queue, receiving, setup), `float.js` with `ui/pieces.*` and `ui/chat.*` (what pops out of the top edge, and the bubbles), `native.js` (noticing drags in any program), `practice.js` (Echo), `ui/panel.*` (the Beam window), `ui/setup.*` (first-run setup), `build/` (installer hooks) |
 
 Every account has its own tokens (one per device, stored hashed). Items are addressed to one of your own devices (`laptop` or `phone`) or to a friend (`any`: every device they have) and are deleted from the server 24 hours after they're sent. On the laptop, everything lives in `%LOCALAPPDATA%\Beam`: `config.json` (server + sign-in), `Inbox\` (received files, kept 30 days) and `history.json`. The app itself installs to `%LOCALAPPDATA%\Programs\Beam`, no admin rights needed.
 
@@ -55,11 +62,21 @@ Every account has its own tokens (one per device, stored hashed). Items are addr
 3. In `desktop/package.json` set `beamServer` to your worker's URL, and in `server/public/join.js` point `DOWNLOAD` at your own releases, and in `server/src/index.js` `RELEASES`.
 4. Build and install on your laptop: `powershell -ExecutionPolicy Bypass -File desktop\install.ps1`. In setup, paste your `TOKEN` as the invite to sign in as the owner. Then invite friends from **+ Add friends**.
 
+## Trying things out
+
+Settings → **Practice friend** adds Echo, who lives only on your laptop: nothing you send there touches the server or anyone else. Echo types and answers; write *photo* to get one, or *away* to see what happens when someone isn't there (`desktop/practice.js`).
+
+## Graphics
+
+Settings → **Graphics** has two versions and **Auto**, which picks one. **Full** is glass that shows what's behind it, and things float. **Light** is plain glass that stands still and doesn't use the graphics chip. Auto goes light with under 8 GB of memory or 4 processor threads or fewer, on battery saver, without a usable graphics chip, or for good once the laptop has failed to keep up.
+
+Even in full, nothing is redrawn continuously: Beam takes one picture of the screen when something pops up (and again if you switch windows), draws each piece of glass from it once (`paintGlass` in `ui/kit.js`), and moves it as a flat image. The picture is only used for that and never leaves the page. Drags aren't looked for either: Windows tells Beam when one starts.
+
 ## Releasing
 
 - Server or phone app: `cd server`, then `npx wrangler deploy`.
 - Windows app: bump `version` in `desktop/package.json`, then push a tag like `v3.1.1`. GitHub Actions builds `Beam-Setup.exe` and attaches it to the release with `latest.yml`. It then calls the server's `/api/released`, which looks up the latest version and tells every connected laptop, so 3.5.0 and later start updating right away. Installed copies (3.1.0 and later) also check when they start and every 6 hours. They download it in the background and install it silently the next time Beam is idle (panel closed, nothing sending), then start again. Settings → About shows the status and has **Check now** / **Restart now**. Invite links always download the latest setup, and running it over an old install keeps your sign-in and history.
-- Tests: `cd server && npm test` (push encryption vs the RFC 8291 vector), and with `npx wrangler dev` running, `node test/friends.test.mjs` (accounts, invites, pairing, sending between friends; with `RELEASES=http://127.0.0.1:8099` in `.dev.vars`, also announcing versions).
+- Tests: `cd server && npm test` (push encryption vs the RFC 8291 vector), and with `npx wrangler dev` running, `node test/live.test.mjs` (arrivals and "writing…") and `node test/friends.test.mjs` (accounts, invites, pairing, sending between friends; with `RELEASES=http://127.0.0.1:8099` in `.dev.vars`, also announcing versions).
 
 ## When things go wrong
 
@@ -67,7 +84,7 @@ Every account has its own tokens (one per device, stored hashed). Items are addr
 |---|---|
 | **Connected (slow)** in the panel | The network blocks live connections. Beam checks every 20 s instead. |
 | **not notified** on a sent item | That phone has notifications off. Open Beam on the phone → Settings → Turn on. |
-| **waiting** on a sent item, or **Laptop offline** on the phone | Items wait on the server for up to 24 h and arrive when your friend opens Beam, or your laptop is back. |
+| One check, **waiting** on a sent item, or **Laptop offline** on the phone | Items wait on the server for up to 24 h and arrive when your friend opens Beam, or your laptop is back. |
 | Laptop **Offline** while the phone works (e.g. on Movistar during football matches) | The ISP is blocking Cloudflare's addresses. Beam (3.1.1+) reaches the server through another Cloudflare address within about 20 s (`desktop/route.js`) and goes back once the block ends. |
 | **Failed · …** on an item | Hover it and click retry. Sends interrupted by shutting down are marked failed too. |
 | Hotkey doesn't work | Another app took it. Change it in Beam → Settings → Shortcut. |

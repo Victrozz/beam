@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="setup.css">
 </head>
 <body>
-  <div class="card" id="card">
+  <div class="card rim" id="card">
     <header class="bar">
       <div class="brand"><span class="logo"></span><span>beam</span></div>
       <div class="dots" id="dots"><i class="on"></i><i></i><i></i><i></i><i></i></div>
@@ -16,10 +16,7 @@
 
     <!-- 1. Welcome -->
     <section class="step" data-step="welcome">
-      <div class="hero">
-        <div class="aurora"><i></i><i></i><i></i></div>
-        <div class="orb"><span data-icon="arrowUp"></span></div>
-      </div>
+      <div class="hero" aria-hidden="true"></div>
       <h1>Welcome to Beam</h1>
       <p class="lead">Send photos, files, text and links between your laptop, your phone and your friends. Drop it in, and it's there.</p>
       <ul class="points">
@@ -59,10 +56,10 @@
       <h1>How it works</h1>
       <p class="lead">Beam sits by the clock, out of the way, until you need it.</p>
       <ol class="tour">
-        <li><span class="num">1</span><div><b>Press <span id="hotkey"></span></b><span>or click the Beam icon by the clock. If it's hidden, click <b>^</b> there and drag Beam onto the taskbar.</span></div></li>
-        <li><span class="num">2</span><div><b>Drop files on it, or press Ctrl+V</b><span>Pick who gets it from the buttons under the drop zone: your phone, or a friend.</span></div></li>
+        <li><span class="num">1</span><div><b>Copy something and press <span id="hotkey"></span></b><span>Your phone and friends come down holding it: pick one, or press Enter. Press it twice for your list and settings.</span></div></li>
+        <li><span class="num">2</span><div><b>Drag something to the top of the screen</b><span>Your phone and your friends pop out there. Drop it on whoever gets it.</span></div></li>
         <li><span class="num">3</span><div><b>Or right-click any file → Send to</b><span>On Windows 11 that's under <i>Show more options</i>.</span></div></li>
-        <li><span class="num">4</span><div><b>Things sent to you pop up</b><span>with a notification. Drag them out of Beam, or click to open or copy. Text is copied for you.</span></div></li>
+        <li><span class="num">4</span><div><b>Things sent to you pop up</b><span>as a bubble you can answer, copy or drag out. Text is copied for you.</span></div></li>
       </ol>
       <label class="toggle-row"><span>Start Beam with Windows<small>So things sent to you arrive even if you didn't open it.</small></span><input type="checkbox" class="toggle" id="startup" checked></label>
       <div class="foot"><span></span><button class="btn primary" data-next>Got it</button></div>
@@ -86,10 +83,7 @@
 
     <!-- 6. Done -->
     <section class="step" data-step="done" hidden>
-      <div class="hero small">
-        <div class="aurora"><i></i><i></i><i></i></div>
-        <div class="orb"><span data-icon="check"></span></div>
-      </div>
+      <div class="hero small" aria-hidden="true"></div>
       <h1 id="doneTitle">You're all set</h1>
       <p class="lead" id="doneLead"></p>
       <ul class="points">
@@ -100,6 +94,7 @@
     </section>
   </div>
   <script src="i18n.js"></script>
+  <script src="marble.js"></script>
   <script src="setup.js"></script>
 </body>
 </html>

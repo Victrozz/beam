@@ -2,4 +2,14 @@
 
 If Windows says *"Windows protected your PC"*, click **More info → Run anyway**. Beam is a small free app without a paid code-signing certificate.
 
-New in this version: updates arrive right away. Beam's server tells your laptop as soon as there's a new version, instead of Beam looking every 6 hours. Installed copies update themselves.
+**New in Beam 4: a new look, and less in your way.** Installed copies update themselves.
+
+- **Everyone has a marble.** Copy something and press your shortcut: your phone and friends come out at the top of the screen. Click who gets it, or press their number.
+- **Start dragging a file** and they peek in at the top. Drop it on someone.
+- **What you get is a bubble** at the upper right that you can answer right there. You see when a friend is writing.
+- **Write without opening anything:** point at someone and click the pencil, right-click them, or just start typing.
+- **One check: sent. Two: it got there.** Beam never says whether you've read something.
+- **The phone version** has the same look, with a conversation for each person.
+- **Slower laptop?** Beam picks lighter graphics by itself. You can choose in Settings.
+
+Beam explains the rest as you go, in one short line at a time. It's all in Settings → What's new.

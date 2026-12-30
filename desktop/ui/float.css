@@ -1,0 +1,147 @@
+/* The two glass pages: pieces.html (what pops out of the top edge) and chat.html (the bubbles). */
+:root { --ink: #0b2a33; --deep: #0a2a34; --spring: cubic-bezier(0.34, 1.4, 0.64, 1); }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body { font: 16px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #f4fbfb; -webkit-user-select: none; user-select: none; cursor: default; }
+button, input { font: inherit; color: inherit; background: none; border: 0; padding: 0; }
+button { cursor: pointer; }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; border-radius: 14px; }
+svg { display: block; overflow: visible; }
+[hidden] { display: none !important; }
+
+/* ---------- glass ---------- */
+.glass { background: linear-gradient(170deg, #17464ff5, #0e323cf7); box-shadow: 0 1px 2px #03171e40, 0 12px 28px #03171e59; }
+.glass > canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; opacity: 0; transition: opacity 0.25s; }
+.glass.seen > canvas { opacity: 1; }
+.rim::before { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; padding: 1.3px; pointer-events: none;
+  background: linear-gradient(150deg, #ffffffe6, #ffffff40 30%, #ffffff1f 55%, #ffffff8c); -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.glass::after { content: ""; position: absolute; inset: 1px; border-radius: inherit; pointer-events: none; background: radial-gradient(120% 60% at 50% -12%, #ffffff33, transparent 70%); }
+
+/* ---------- checks ---------- */
+.ck { display: inline-block; width: 0; height: 11px; color: #6d868d; overflow: hidden; opacity: 0; transition: opacity 0.15s; }
+.ck svg { width: 18px; height: 11px; }
+.ck.one, .ck.two { opacity: 1; }
+.ck path { stroke-dasharray: 22; stroke-dashoffset: 22; transition: stroke-dashoffset 0.22s ease-out; }
+.ck.one path:first-child, .ck.two path { stroke-dashoffset: 0; }
+
+/* ---------- tips ---------- */
+#tip { position: absolute; left: 0; top: 0; z-index: 6; max-width: 330px; padding: 4px 13px 6px; border-radius: 15px; background: #0a2a34d9; color: #dcebec; font-size: 13px; line-height: 1.35; font-weight: 500; text-align: center; opacity: 0; transition: opacity 0.35s; pointer-events: none; }
+#tip.on { opacity: 1; }
+
+/* ---------- pieces ---------- */
+.to { position: absolute; left: 0; top: 0; z-index: 2; visibility: hidden; will-change: transform; }
+.to.lit { z-index: 4; }
+.name { position: absolute; left: 50%; top: calc(100% + 9px); transform: translateX(-50%); padding: 2px 11px 4px; border-radius: 99px; background: #0a2a34e0; font-size: 14px; font-weight: 600; white-space: nowrap;
+  max-width: 150px; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity 0.2s, background 0.2s, color 0.2s; }
+.out .name { opacity: 1; }
+.lit .name, .got .name { background: #fff; color: var(--ink); max-width: none; }
+.bad .name { background: #ffd9d4; color: #7a1710; }
+.name kbd { display: none; font: inherit; opacity: 0.65; margin-right: 6px; }
+.hold .name kbd { display: inline; }
+.name .ck.one, .name .ck.two { width: 18px; margin-left: 7px; }
+.person svg { width: 100%; height: 100%; filter: drop-shadow(0 9px 10px #03171e73); }
+.person::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; box-shadow: 0 0 34px 7px var(--glow); opacity: 0; transition: opacity 0.2s; }
+.person.lit::before, .person.got::before { opacity: 0.8; }
+.shot { opacity: 0; transition: opacity 0.25s; }
+.lit .shot { opacity: 0.55; }
+.got .shot { opacity: 1; }
+.slab { position: absolute; inset: 0; border-radius: 17px; background: linear-gradient(150deg, #9fc3c9f0, #6f9aa3f0 45%, #93b8bff0); }
+.slab.rim::before { padding: 1.7px; background: linear-gradient(140deg, #fff, #ffffff73 28%, #ffffff40 58%, #ffffffd9); }
+.slab.seen { background: none; }
+.screen { position: absolute; z-index: 1; inset: 5px; border-radius: 12.5px; overflow: hidden; background: linear-gradient(155deg, #06303b8c, #06303bb3); box-shadow: inset 0 0 0 1px #ffffff40, inset 0 2px 8px #03171e59; }
+.screen::after { content: ""; position: absolute; inset: 0; background: linear-gradient(118deg, #ffffff47, #ffffff0f 34%, transparent 35%); }
+.screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.2); transition: 0.22s; }
+/* A note is shown whole, a photo fills the screen. */
+.screen img.whole { object-fit: contain; }
+.slab > i { position: absolute; z-index: 2; left: 50%; top: 10px; width: 19px; height: 6px; margin-left: -9.5px; border-radius: 9px; background: #ffffffd9; }
+.lit .screen, .got .screen { background: linear-gradient(160deg, #fff, #c4efff); }
+.lit .screen img { opacity: 0.9; transform: scale(0.66); }
+.got .screen img { opacity: 1; transform: none; }
+.lit .slab, .got .slab { box-shadow: 0 0 34px 5px #d4f4ffa6, 0 12px 26px #03171e70; }
+/* Writing instead of sending: shows on whoever you point at. */
+.pen { position: absolute; z-index: 5; right: -9px; top: -7px; width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--ink); display: grid; place-items: center; box-shadow: 0 3px 10px #03171e66; opacity: 0; transform: scale(0.4); transition: 0.18s var(--spring); pointer-events: none; }
+.pen svg, .person .pen svg { width: 15px; height: 15px; filter: none; }
+.pen::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+.called .out:hover:not(.got) .pen { opacity: 1; transform: none; pointer-events: auto; }
+.pen:hover { background: #a8efe0; }
+
+/* The handle under the row: not a person, so it doesn't look like one. Pulling it brings the whole app down. */
+#pull { position: absolute; left: 0; top: 0; z-index: 2; display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 15px 0 7px; border-radius: 20px; font-size: 14.5px; font-weight: 600; white-space: nowrap; visibility: hidden; will-change: transform; }
+#pull > span, #pull > svg { position: relative; z-index: 2; }
+#pullMark svg { width: 27px; height: 27px; }
+#pull > svg { width: 17px; margin-top: 2px; opacity: 0.8; transition: transform 0.25s var(--spring); }
+#pull:hover > svg { transform: translateY(3px); opacity: 1; }
+#held { position: absolute; left: 0; top: 0; z-index: 3; width: 78px; height: 78px; visibility: hidden; will-change: transform; }
+#held img { width: 100%; height: 100%; border-radius: 17px; object-fit: cover; background: #fbfdfd; box-shadow: 0 0 0 2px #fff, 0 10px 22px #03171e80; }
+#held b { position: absolute; right: -8px; bottom: -8px; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; background: #0a2a34; font-size: 13px; line-height: 24px; text-align: center; }
+.flying { position: absolute; left: 0; top: 0; z-index: 9; width: 0; height: 0; pointer-events: none; }
+.flying img { position: absolute; width: 72px; height: 72px; left: -36px; top: -36px; object-fit: cover; border-radius: 14px; background: #fbfdfd; box-shadow: 0 0 0 2px #fff, 0 12px 24px #03171e73; }
+
+/* ---------- bubbles ---------- */
+.bub, #say, #mate, #late { position: absolute; left: 0; top: 0; z-index: 3; will-change: transform; }
+.bub { border-radius: 25px; padding: 11px 18px 13px; max-width: 264px; font-size: 16.5px; line-height: 1.32; font-weight: 600; cursor: grab; overflow-wrap: anywhere; }
+.bub p { margin: 0; position: relative; z-index: 2; display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow: hidden; text-shadow: 0 1px 5px #03171e80; }
+.bub.in.rim::before, .pic.rim::before { padding: 1.8px; background: conic-gradient(from 210deg, #fff, #9af5ea 14%, #b8c9ff 27%, #ffb9e2 40%, #ffe9b0 54%, #ffffffb3 66%, #ffffff59 82%, #fff); }
+.bub.me { background: linear-gradient(170deg, #fffffffa, #edf7f6f7); color: var(--ink); box-shadow: inset 0 1px 0 #fff, 0 10px 26px #03171e4d; cursor: default; }
+.bub.me p { display: block; text-shadow: none; }
+.bub.pic { width: 152px; height: 152px; border-radius: 50%; padding: 0; background: #17464f; box-shadow: 0 12px 30px #03171e66; }
+.pic > img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; pointer-events: none; }
+.pic::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; box-shadow: inset 0 0 16px 3px #ffffff8c, inset -9px -11px 24px #ffb9e266, inset 9px -9px 22px #9af5ea59; background: radial-gradient(34px 19px at 32% 17%, #fffffff2, transparent); }
+.bub.doc { display: flex; align-items: center; gap: 11px; padding: 8px 18px 8px 9px; font-size: 15px; }
+.bub.dots { cursor: default; padding: 15px 18px; }
+.bub.dots p { display: flex; gap: 6px; overflow: visible; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: hop 1s infinite; }
+.dots i:nth-child(2) { animation-delay: 0.14s; }
+.dots i:nth-child(3) { animation-delay: 0.28s; }
+@keyframes hop { 0%, 60%, 100% { transform: none; opacity: 0.6; } 30% { transform: translateY(-6px); opacity: 1; } }
+.doc > img { position: relative; z-index: 2; flex: none; width: 42px; height: 42px; border-radius: 13px; object-fit: cover; background: #fbfdfd; pointer-events: none; }
+.doc p { -webkit-line-clamp: 2; }
+.me .ck { width: 18px; float: right; margin: 8px -5px -2px 9px; position: relative; top: 2px; }
+.pic .ck { position: absolute; z-index: 2; left: 50%; bottom: 11px; width: 34px; height: 20px; margin: 0 0 0 -17px; padding: 4.5px 8px; border-radius: 99px; background: #0a2a34c9; color: #fff; float: none; top: auto; }
+.doc .ck { position: static; flex: none; margin: 14px -6px 0 0; }
+.failed { display: block; margin-top: 3px; font-size: 13px; color: #b3261e; }
+.pic .failed { position: absolute; z-index: 3; left: 50%; bottom: 8px; transform: translateX(-50%); padding: 2px 9px; border-radius: 99px; background: #ffd9d4; white-space: nowrap; }
+/* Beam itself telling you something: a button in the bubble instead of a reply box. */
+.bub .more { position: relative; z-index: 2; display: block; margin-top: 9px; padding: 5px 14px 7px; border-radius: 99px; background: #fff; color: var(--ink); font-size: 14px; font-weight: 700; }
+.bub .more:hover { background: #a8efe0; }
+.act { position: absolute; z-index: 5; right: -11px; top: -11px; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: var(--ink); display: grid; place-items: center; box-shadow: 0 3px 10px #03171e59; opacity: 0; transform: scale(0.5); transition: 0.2s var(--spring); }
+.pic .act { right: 6px; top: 4px; }
+.act svg { width: 16px; }
+.bub:hover .act, .act:focus-visible, .act.done { opacity: 1; transform: none; }
+.act.done { background: #b9f3d6; }
+#say { width: 264px; height: 48px; border-radius: 24px; display: flex; align-items: center; padding: 0 5px 0 18px; transition: box-shadow 0.2s; visibility: hidden; }
+#say input { flex: 1; min-width: 0; height: 100%; outline: 0; font-size: 15.5px; font-weight: 500; position: relative; z-index: 2; -webkit-user-select: text; user-select: text; }
+#say input::placeholder { color: #d5e6e8; opacity: 1; }
+#say:focus-within { box-shadow: 0 0 0 2px #ffffffb3, 0 12px 28px #03171e59; }
+#say.hot { box-shadow: 0 0 0 3px #fff, 0 0 30px 6px var(--glow); }
+#shut { position: relative; z-index: 2; flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; }
+#shut::after { content: ""; position: absolute; inset: -4px; }
+#shut svg { grid-area: 1 / 1; transition: 0.2s var(--spring); }
+#shut .ring { width: 32px; height: 32px; transform: rotate(-90deg); }
+#shut .x { width: 14px; }
+#shut .send { width: 32px; height: 32px; padding: 7px; border-radius: 50%; background: #fff; color: var(--ink); transform: scale(0); }
+#shut:hover .x { transform: scale(1.25); }
+.full #shut .send { transform: none; }
+.full #shut .x, .full #shut .ring { opacity: 0; }
+#ring { transition: stroke-dasharray 0.25s linear; }
+#mate { width: 46px; height: 46px; z-index: 4; pointer-events: none; visibility: hidden; }
+#mate svg { width: 46px; height: 46px; filter: drop-shadow(0 4px 6px #03171e59); }
+
+/* Someone you missed: their marble floats at the right edge until you open it, close it or throw it out. */
+#late { z-index: 5; width: 58px; height: 58px; visibility: hidden; transition: opacity 0.15s; }
+#late.out { opacity: 0.45; }
+.bob { position: absolute; inset: 0; }
+#lateOpen { width: 58px; height: 58px; border-radius: 50%; cursor: grab; touch-action: none; }
+#lateOpen:active { cursor: grabbing; }
+#lateOpen svg { filter: drop-shadow(0 6px 8px #03171e80); }
+#lateShut { position: absolute; left: -9px; top: -7px; width: 26px; height: 26px; border-radius: 50%; background: #fff; color: var(--ink); display: grid; place-items: center; box-shadow: 0 3px 9px #03171e66; opacity: 0; transform: scale(0.4); transition: 0.18s var(--spring); }
+#lateShut::after { content: ""; position: absolute; inset: -7px; }
+#lateShut svg { width: 11px; }
+#late:hover #lateShut, #late:focus-within #lateShut { opacity: 1; transform: none; }
+.drop { position: absolute; z-index: 4; width: 9px; height: 9px; border-radius: 50%; background: #ffffffd9; pointer-events: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Light graphics skip the soft shadows too: they're the most expensive thing left to draw. */
+.light .person svg, .light #mate svg, .light #lateOpen svg { filter: none; }
+.light .glass, .light .bub { box-shadow: 0 2px 8px #03171e59; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

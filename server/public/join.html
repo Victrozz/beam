@@ -5,36 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Join Beam</title>
 <link rel="icon" href="/icon-192.png">
-<meta name="theme-color" content="#f6f5fb" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0d0c12" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07222b">
 <link rel="stylesheet" href="/app.css">
-<style>
-  body { overflow-y: auto; }
-  .join { min-height: 100%; display: flex; justify-content: center; position: relative; overflow: hidden; }
-  .join .aurora { position: fixed; }
-  .join .onb-body { padding-top: calc(env(safe-area-inset-top) + 48px); }
-  .join .onb-steps li { align-items: flex-start; }
-  .join .onb-steps li > div { flex: 1; min-width: 0; }
-  .join .onb-steps b.t { display: block; margin-bottom: 2px; }
-  .join .onb-steps p { margin: 0; color: var(--muted); font-size: 15px; }
-  .join .btn { margin-top: 10px; }
-  .join .lead { color: var(--text); opacity: 0.8; }
-  .invite-code { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 8px 8px 14px; border-radius: 12px; background: var(--surface-2); }
-  .invite-code #code { font: 700 17px/1 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: 0.08em; }
-  .invite-code .btn { margin: 0 0 0 auto; padding: 7px 12px; font-size: 14px; }
-  .note { margin-top: 16px; padding: 12px 14px; border-radius: 14px; background: var(--accent-soft); color: var(--text); font-size: 14px; text-align: left; }
-  .bad { color: var(--danger, #df3550); }
-</style>
 </head>
-<body>
-  <main class="join">
-    <div class="aurora"><i></i><i></i><i></i></div>
+<body class="join">
+  <main class="onboarding">
     <div class="onb-body">
-      <div class="logo"><span></span></div>
+      <div class="cluster"></div>
       <h1 id="title">You're invited to Beam</h1>
       <p class="lead">Send photos, files, text and links between your phone, your laptop and your friends'. One drop and it's there.</p>
 
-      <div class="onb-card" id="steps" hidden>
+      <p class="note first" id="mobileNote" hidden>You're on a phone. Open this link on your <b>Windows laptop</b> first; it'll connect your phone at the end.</p>
+      <div class="onb-card glass" id="steps" hidden>
         <ol class="onb-steps">
           <li><span class="step-ico" data-icon="download"></span><div>
             <b class="t">Get Beam for Windows</b>
@@ -53,13 +36,14 @@
           </div></li>
         </ol>
       </div>
-      <p class="note" id="haveIt" hidden><b>Already have Beam?</b> You don't need this link. In Beam, open <b>+ Add friends</b> and press <b>Add</b> next to <span id="fromName"></span>.</p>
-      <p class="note" id="mobileNote" hidden>You're on a phone. Open this link on your <b>Windows laptop</b> first; it'll connect your phone at the end.</p>
-      <p class="lead bad" id="error" hidden></p>
+      <p class="note glass" id="haveIt" hidden><b>Already have Beam?</b> You don't need this link. In Beam, open <b>+ Add friends</b> and press <b>Add</b> next to <span id="fromName"></span>.</p>
+      <p class="lead wrong" id="error" hidden></p>
     </div>
   </main>
-  <div id="toast"></div>
+  <div id="toast" role="status"></div>
   <script src="/i18n.js"></script>
+  <script src="/marble.js"></script>
+  <script src="/kit.js"></script>
   <script src="/join.js"></script>
 </body>
 </html>

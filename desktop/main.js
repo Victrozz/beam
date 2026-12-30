@@ -13,6 +13,9 @@ const { fileURLToPath } = require('url');
 const qrcode = require('qrcode-generator');
 const { checkRoute } = require('./route');
 const { t, setLang } = require('./ui/i18n');
+const { native, start: startNative } = require('./native');
+const float = require('./float');
+const { practice, KEY: PRACTICE } = require('./practice');
 
 const ROOT = process.env.BEAM_HOME || path.join(process.env.LOCALAPPDATA, 'Beam');
 const SANDBOX = !!process.env.BEAM_HOME; // a test copy: leaves the real shortcuts, startup entry and hotkey alone
@@ -27,7 +30,6 @@ const RETENTION_MS = 30 * 24 * 3600 * 1000;
 
 app.setPath('userData', path.join(ROOT, 'data'));
 app.setAppUserModelId(AUMID);
-app.disableHardwareAcceleration(); // a small panel renders fine in software and saves the ~150 MB GPU process
 const primary = app.requestSingleInstanceLock(); // a second launch hands its argv to the running one
 if (!primary) app.exit(0);
 
@@ -39,15 +41,48 @@ function loadConfig() {
   config.copyText ??= true;
   config.notify ??= true;
   config.target ||= 'self:phone';
+  config.dragPop ??= true;
+  config.graphics ||= 'auto';
+  config.used ||= {};
+  config.tips ||= {};
   if (config.server) config.server = config.server.replace(/\/+$/, '');
   setLang(config.me?.lang);
 }
 function saveConfig() {
-  const { server, token, hotkey, copyText, notify, target, me, exe } = config;
+  const { server, token, hotkey, copyText, notify, target, me, exe, dragPop, graphics, slow, used, practice: withEcho, linked, tips, news } = config;
   fs.mkdirSync(ROOT, { recursive: true });
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify({ server, token, hotkey, copyText, notify, target, me, exe }, null, 2));
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify({ server, token, hotkey, copyText, notify, target, me, exe, dragPop, graphics, slow, used, practice: withEcho, linked, tips, news }, null, 2));
 }
 const isSetUp = () => !!(config.server && config.token);
+
+// ---------- graphics ----------
+// Full: glass that shows what's behind it, and things that float. Light: plain glass that stands still, without using the
+// graphics chip (about 55 MB less memory). Auto picks light for a small laptop, one that couldn't keep up, or on battery saver.
+const smallLaptop = () => os.totalmem() < 7.5 * 1024 ** 3 || os.cpus().length <= 4;
+const wantsLight = () => (config.graphics === 'auto' ? !!config.slow || smallLaptop() : config.graphics === 'light');
+let chip = true; // whether this run uses the graphics chip; it can only be decided before Electron starts
+const lightGraphics = () => wantsLight() || !chip || (config.graphics === 'auto' && native.saver());
+if (primary) {
+  loadConfig();
+  if (wantsLight()) { chip = false; app.disableHardwareAcceleration(); }
+}
+function tooSlow() {
+  if (config.graphics !== 'auto' || config.slow) return;
+  config.slow = true;
+  saveConfig();
+  pushState();
+}
+// Full graphics without the chip would be slow, so changing to them (or saving its memory again) takes a restart of a second.
+function applyGraphics(page) {
+  float.state();
+  if (wantsLight() !== chip) return;
+  if (SANDBOX && process.env.BEAM_NO_RELAUNCH) return;
+  quitting = true;
+  globalShortcut.unregisterAll();
+  tray?.destroy();
+  app.relaunch({ args: [...process.argv.slice(1).filter((a) => !a.startsWith('--')), ...(page ? ['--settings'] : [])] });
+  app.exit(0);
+}
 
 let history = [];
 let saveTimer;
@@ -74,6 +109,38 @@ function persist() {
 }
 const newId = () => crypto.randomBytes(6).toString('hex');
 
+// ---------- the practice friend ----------
+function fromEcho(fields) {
+  const entry = { id: newId(), dir: 'in', time: Date.now(), seen: false, from: t('Echo'), fromKey: PRACTICE, ...fields };
+  history.unshift(entry);
+  persist();
+  notifyReceived(entry);
+  send('ui', { type: 'received', id: entry.id });
+}
+const echo = practice({
+  t,
+  say: (text) => fromEcho({ kind: 'text', text, size: text.length }),
+  show: (name, png) => {
+    fs.mkdirSync(INBOX, { recursive: true });
+    const file = uniquePath(INBOX, name);
+    fs.writeFileSync(file, png);
+    fromEcho({ kind: 'file', name: path.basename(file), path: file, mime: 'image/png', size: png.length });
+  },
+  typing: () => writing(PRACTICE),
+  reached: (entry) => { entry.warn = null; persist(); float.sent(entry); },
+});
+
+// ---------- "writing…" ----------
+// Someone is writing to you: only shown where you already have a conversation open with them.
+function writing(key) { float.typing(key); send('ui', { type: 'typing', key }); }
+// You're writing to a friend: said at most every 3 s, and only while you actually type.
+const told = new Map();
+function tellWriting(key) {
+  if (key === PRACTICE || !status.friends.some((f) => f.id === key) || Date.now() - (told.get(key) || 0) < 3000) return;
+  told.set(key, Date.now());
+  if (ws?.readyState === 1) try { ws.send(JSON.stringify({ type: 'typing', to: key })); } catch {}
+}
+
 // ---------- state shared with the panel ----------
 const status = { conn: 'connecting', phoneSubs: null, friends: [], people: null, owner: false };
 
@@ -81,12 +148,39 @@ const status = { conn: 'connecting', phoneSubs: null, friends: [], people: null,
 function targets() {
   return [
     { key: 'self:phone', user: null, label: t('My phone'), short: t('your phone'), online: status.phoneSubs > 0 },
-    ...status.friends.map((f) => ({ key: f.id, user: f.id, label: f.name, short: f.name })),
+    ...status.friends.map((f) => ({ key: f.id, user: f.id, label: f.name, short: f.name, used: config.used[f.id] })),
+    ...(config.practice ? [{ ...echo.friend(), used: config.used[PRACTICE] }] : []),
   ];
 }
 function targetFor(key) {
   const list = targets();
   return list.find((t) => t.key === key || (t.user && key?.startsWith(`${t.user}:`))) || list[0]; // "<id>:laptop" is from 3.1 and older
+}
+
+// The glass row and chat send to whoever you picked there, and that's who the panel offers next.
+function pick(key) {
+  const to = targetFor(key);
+  config.target = to.key;
+  if (to.user) config.used[to.key] = Date.now();
+  saveConfig();
+  return to;
+}
+const unread = () => history.filter((h) => h.dir === 'in' && !h.seen).length;
+
+// The icon Windows gives each kind of file, for those without a picture. Asked once per kind.
+const icons = {}, asked = new Set();
+async function iconOf(file) {
+  const ext = path.extname(file).toLowerCase(), own = ['.exe', '.lnk', '.ico'].includes(ext); // these have one each
+  if (icons[ext] && !own) return icons[ext];
+  try { const url = (await app.getFileIcon(file, { size: 'large' })).toDataURL(); if (!own) icons[ext] = url; return url; } catch { return null; }
+}
+function findIcons() {
+  for (const h of history.slice(0, 200)) {
+    const ext = path.extname(h.name || '').toLowerCase();
+    if (h.kind !== 'file' || !h.path || asked.has(ext) || h.mime?.startsWith('image/')) continue;
+    asked.add(ext);
+    iconOf(h.path).then((url) => { if (url) { icons[ext] = url; send('state', snapshot()); } });
+  }
 }
 
 function snapshot() {
@@ -97,30 +191,31 @@ function snapshot() {
     lang: config.me?.lang || 'es',
     targets: targets(),
     target: targetFor(config.target).key,
-    unread: history.filter((h) => h.dir === 'in' && !h.seen).length,
+    unread: unread(),
     settings: {
       hotkey: config.hotkey, hotkeyOk: hotkeyOk, copyText: config.copyText, notify: config.notify,
-      startup: app.getLoginItemSettings(loginOpts()).openAtLogin, server: config.server, inbox: INBOX,
-      version: app.getVersion(), update,
+      startup: startsWithWindows(), server: config.server, inbox: INBOX,
+      version: app.getVersion(), update, dragPop: config.dragPop, canDragPop: native.ok, icons, graphics: config.graphics, practice: !!config.practice, light: lightGraphics(),
     },
   };
 }
 function pushState() {
+  if (alive()) findIcons();
   send('state', snapshot());
+  float.state();
   updateTray();
 }
 
 // ---------- panel window ----------
 const MARGIN = 18;           // transparent room around the card for its shadow
-const FULL = { w: 384, h: 612 };
-const COMPACT = { w: 288, h: 176 };
+const SIZE = { w: 400, h: 640 };
 let win;
-let mode = 'hidden';         // hidden | full | compact
-let anchor;                  // work area the panel is docked to
+let mode = 'hidden';         // hidden | full
+let place = null;            // { area, from }: the screen it's on, and whether it hangs from the top edge or sits by the clock
 
-function boundsFor(size) {
-  const W = size.w + MARGIN * 2, H = size.h + MARGIN * 2;
-  return { x: anchor.x + anchor.width - W, y: anchor.y + anchor.height - H, width: W, height: H };
+function panelBounds() {
+  const { area, from } = place, W = SIZE.w + MARGIN * 2, H = Math.min(SIZE.h + MARGIN * 2, area.height);
+  return { x: Math.round(from === 'top' ? area.x + (area.width - W) / 2 : area.x + area.width - W), y: from === 'top' ? area.y : area.y + area.height - H, width: W, height: H };
 }
 
 const alive = () => win && !win.isDestroyed();
@@ -131,7 +226,7 @@ let windowReady = null;
 function ensureWindow() {
   if (alive() && windowReady) return windowReady;
   win = new BrowserWindow({
-    width: FULL.w + MARGIN * 2, height: FULL.h + MARGIN * 2, show: false, frame: false, transparent: true,
+    width: SIZE.w + MARGIN * 2, height: SIZE.h + MARGIN * 2, show: false, frame: false, transparent: true,
     backgroundColor: '#00000000', resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
     skipTaskbar: true, alwaysOnTop: true, hasShadow: false, title: 'Beam',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, spellcheck: false },
@@ -141,22 +236,24 @@ function ensureWindow() {
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); hidePanel(); } });
   win.on('closed', () => { win = null; windowReady = null; });
   win.webContents.on('will-navigate', (e) => e.preventDefault()); // dropping a file must never navigate away
-  windowReady = new Promise((resolve) => win.webContents.once('did-finish-load', () => { send('state', snapshot()); resolve(); }));
+  windowReady = new Promise((resolve) => win.webContents.once('did-finish-load', () => { send('state', snapshot()); findIcons(); resolve(); }));
   win.loadFile(path.join(__dirname, 'ui', 'panel.html'));
   return windowReady;
 }
 
 let unloadTimer = null;
-async function showPanel(which = 'full', { focus = true, highlight } = {}) {
+async function showPanel({ highlight, from = 'corner' } = {}) {
   clearTimeout(unloadTimer);
   await ensureWindow();
-  if (mode === 'hidden') anchor = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-  const wasHidden = mode === 'hidden';
-  mode = which;
-  win.setBounds(boundsFor(which === 'full' ? FULL : COMPACT));
-  send('ui', { type: wasHidden ? 'open' : 'expand', mode: which, highlight });
-  if (focus) { win.show(); win.focus(); } else if (!win.isVisible()) win.showInactive();
-  if (which === 'full') markSeen();
+  const opening = mode === 'hidden';
+  if (opening) place = { area: screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, from };
+  mode = 'full';
+  if (opening) win.setBounds(panelBounds());
+  send('ui', { type: opening ? 'open' : 'show', from: place.from, highlight });
+  win.show();
+  win.focus();
+  if (opening) float.takePicture({ win, shown: true, alive, send: (type, data) => send('ui', { type, ...data }) });
+  markSeen();
 }
 
 function hidePanel() {
@@ -172,7 +269,7 @@ function hidePanel() {
 
 function togglePanel() {
   if (mode === 'full' && alive() && win.isFocused()) hidePanel();
-  else showPanel('full');
+  else showPanel();
 }
 
 function markSeen() {
@@ -198,7 +295,7 @@ function createTray() {
 }
 function trayMenu() {
   tray?.setContextMenu(Menu.buildFromTemplate([
-    { label: t('Open Beam'), click: () => (isSetUp() ? showPanel('full') : openSetup()) },
+    { label: t('Open Beam'), click: () => (isSetUp() ? showPanel() : openSetup()) },
     { label: t('Received files folder'), click: () => shell.openPath(INBOX) },
     { type: 'separator' },
     { label: t('Quit Beam'), click: quit },
@@ -210,7 +307,7 @@ let hotkeyOk = false;
 const toAccelerator = (s) => s.split('+').map((p) => p.trim()).map((p) => /^win$/i.test(p) ? 'Super' : p).join('+');
 function registerHotkey(spec) {
   globalShortcut.unregisterAll();
-  try { hotkeyOk = globalShortcut.register(toAccelerator(spec), () => (isSetUp() ? togglePanel() : openSetup())); } catch { hotkeyOk = false; }
+  try { hotkeyOk = globalShortcut.register(toAccelerator(spec), () => (isSetUp() ? float.toggle() : openSetup())); } catch { hotkeyOk = false; }
   return hotkeyOk;
 }
 
@@ -243,6 +340,7 @@ function enqueue(job, target) {
   queue.push({ entry, load: job.load, target });
   persist();
   pump();
+  return entry;
 }
 
 async function pump() {
@@ -250,12 +348,22 @@ async function pump() {
   sending = true;
   while (queue.length) {
     const { entry, load, target } = queue.shift();
+    if (target.key === PRACTICE) { // stays here
+      entry.status = 'sent';
+      entry.warn = echo.waits(entry) ? 'later' : null;
+      persist();
+      send('ui', { type: 'sent', id: entry.id, ok: true });
+      float.sent(entry);
+      echo.got(entry);
+      continue;
+    }
     try {
       const { body, headers } = await load();
       if (Buffer.isBuffer(body)) entry.size = body.length; // zips only know their size once built
       const res = await api(`/api/send?from=laptop&${target.user ? `user=${encodeURIComponent(target.user)}` : 'to=phone'}`, { method: 'POST', body, headers });
       const data = await res.json();
       entry.status = 'sent';
+      entry.sentId = data.ids?.[0];
       entry.warn = target.user
         ? (data.reached ? null : 'later')
         : data.pushed === 0 ? 'muted' : null;
@@ -266,6 +374,9 @@ async function pump() {
     }
     persist();
     send('ui', { type: 'sent', id: entry.id, ok: entry.status === 'sent' });
+    float.sent(entry);
+    // Beam's window shows what failed; without it open, a file that never left would go unnoticed.
+    if (entry.status === 'failed' && mode === 'hidden' && !float.busy()) notifyFailed(entry);
   }
   sending = false;
 }
@@ -291,12 +402,13 @@ function zipFolder(dir) {
 }
 
 async function sendPaths(paths, target = targetFor(config.target)) {
+  const entries = [];
   for (const p of paths) {
     let stat;
     try { stat = await fsp.stat(p); } catch { continue; }
     if (stat.isDirectory()) {
       const name = path.basename(p) + '.zip';
-      enqueue({
+      entries.push(enqueue({
         entry: { kind: 'file', name, mime: 'application/zip', size: 0 },
         load: async () => {
           const zip = await zipFolder(p);
@@ -306,35 +418,36 @@ async function sendPaths(paths, target = targetFor(config.target)) {
             return { body, headers: fileHeaders(name, 'application/zip') };
           } finally { fs.rm(zip, { force: true }, () => {}); }
         },
-      }, target);
+      }, target));
     } else {
       const name = path.basename(p);
       const mime = mimeOf(name);
-      enqueue({
+      entries.push(enqueue({
         entry: { kind: 'file', name, mime, size: stat.size, path: p },
         load: async () => {
           if (stat.size > MAX_SIZE) throw new Error('Over 50 MB, too big');
           return { body: await fsp.readFile(p), headers: fileHeaders(name, mime) };
         },
-      }, target);
+      }, target));
     }
   }
+  return entries;
 }
 
-function sendBuffer(name, mime, buf) {
+function sendBuffer(name, mime, buf, target = targetFor(config.target)) {
   // Pasted screenshots have no file on disk; keep a copy so the history can show and re-send it.
   const file = uniquePath(path.join(INBOX, 'sent'), name);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, buf);
-  enqueue({
+  return enqueue({
     entry: { kind: 'file', name, mime, size: buf.length, path: file },
     load: async () => ({ body: buf, headers: fileHeaders(name, mime) }),
-  }, targetFor(config.target));
+  }, target);
 }
 
 function sendText(text, target = targetFor(config.target)) {
-  if (!text || !text.trim()) return;
-  enqueue({
+  if (!text || !text.trim()) return null;
+  return enqueue({
     entry: { kind: 'text', text, size: text.length },
     load: async () => ({ body: text, headers: { 'X-Kind': 'text', 'Content-Type': 'text/plain; charset=utf-8' } }),
   }, target);
@@ -358,7 +471,8 @@ function clipboardFiles() {
     });
   });
 }
-async function paste() {
+// What you last copied: { kind: 'image' | 'files' | 'text', … }, or null.
+async function readClipboard() {
   let items = [];
   try { items = await clipboard.read(); } catch {}
   const types = items.flatMap((i) => i.types);
@@ -366,26 +480,34 @@ async function paste() {
   const imgItem = items.find((i) => i.types.some((t) => t.startsWith('image/')));
   if (imgItem) {
     const type = imgItem.types.find((t) => t.startsWith('image/'));
-    const buf = Buffer.from(await (await imgItem.getType(type)).arrayBuffer());
+    const data = Buffer.from(await (await imgItem.getType(type)).arrayBuffer());
     const d = new Date();
     const stamp = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace(/[:T]/g, '-'); // local time
-    sendBuffer(`screenshot-${stamp}.${type === 'image/jpeg' ? 'jpg' : type.split('/')[1]}`, type, buf);
-    return 'image';
+    return { kind: 'image', name: `screenshot-${stamp}.${type === 'image/jpeg' ? 'jpg' : type.split('/')[1]}`, mime: type, data };
   }
   const uriItem = items.find((i) => i.types.includes('text/uri-list'));
   if (uriItem) {
     const uris = (await (await uriItem.getType('text/uri-list')).text()).split(/\r?\n/).filter((u) => u.startsWith('file:'));
     const paths = uris.map((u) => { try { return fileURLToPath(u); } catch { return null; } }).filter(Boolean);
-    if (paths.length) { sendPaths(paths); return 'files'; }
+    if (paths.length) return { kind: 'files', paths };
   }
   if (types.includes('text/plain')) {
     const text = await clipboard.readText();
-    if (text.trim()) { sendText(text); return 'text'; }
+    if (text.trim()) return { kind: 'text', text };
   }
   // Files copied in Explorer may not surface through the web-style API; ask Windows directly.
-  const files = await clipboardFiles();
-  if (files.length) { sendPaths(files); return 'files'; }
-  return 'empty';
+  const paths = await clipboardFiles();
+  return paths.length ? { kind: 'files', paths } : null;
+}
+async function sendHeld(x, target = targetFor(config.target)) {
+  if (x.kind === 'files') return sendPaths(x.paths, target);
+  return [x.kind === 'image' ? sendBuffer(x.name, x.mime, x.data, target) : sendText(x.text, target)].filter(Boolean);
+}
+async function paste() {
+  const x = await readClipboard();
+  if (!x) return 'empty';
+  await sendHeld(x);
+  return x.kind;
 }
 
 // ---------- receiving ----------
@@ -410,6 +532,8 @@ function connect() {
     const msg = String(e.data);
     if (msg.includes('"item"')) fetchPending();
     else if (msg.includes('"update"')) { if (JSON.parse(msg).version !== app.getVersion()) checkUpdates(); }
+    else if (msg.includes('"got"')) reachedNow(JSON.parse(msg).ids);
+    else if (msg.includes('"typing"')) writing(JSON.parse(msg).from);
     else if (msg.includes('"presence"')) { clearTimeout(presenceTimer); presenceTimer = setTimeout(refreshStatus, 1000); }
   };
   sock.onclose = sock.onerror = () => {
@@ -481,7 +605,7 @@ async function doFetchPending() {
     try {
       if (history.some((h) => h.serverId === item.id)) { await api(`/api/items/${item.id}/ack`, { method: 'POST' }); continue; }
       const entry = { id: newId(), serverId: item.id, dir: 'in', kind: item.kind, time: Date.now(), seen: mode === 'full' && alive() && win.isFocused() };
-      if (item.from_user && item.from_user !== config.me?.id) entry.from = item.from_name;
+      if (item.from_user && item.from_user !== config.me?.id) { entry.from = item.from_name; entry.fromKey = item.from_user; }
       if (item.kind === 'text') {
         entry.text = item.text;
         entry.size = item.text.length;
@@ -505,8 +629,28 @@ async function doFetchPending() {
   return true;
 }
 
+// What was waiting has reached them: the second check.
+function reachedNow(ids = []) {
+  for (const h of history) if (h.dir === 'out' && h.warn && ids.includes(h.sentId)) { h.warn = null; float.sent(h); }
+  persist();
+}
+
+function notifyFailed(entry) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title: t('Couldn\'t send'), body: `${entry.kind === 'text' ? entry.text.slice(0, 80) : entry.name} · ${t(entry.error)}`, icon: path.join(ASSETS, 'app.png') });
+  n.on('click', () => showPanel({ highlight: entry.id }));
+  n.show();
+}
+
 function notifyReceived(entry) {
-  if (!config.notify || !Notification.isSupported()) return;
+  if (!config.notify) return;
+  if (mode === 'full' && alive() && win.isFocused()) return; // you're looking at the list it just appeared in
+  // A bubble you can answer, unless you're in the middle of something: then Windows decides when to show it.
+  if (!native.busy()) return void float.arrive(entry).catch((e) => { console.error('bubble', e); toast(entry); });
+  toast(entry);
+}
+function toast(entry) {
+  if (!Notification.isSupported()) return;
   const isImage = entry.mime?.startsWith('image/') && !/heic/.test(entry.mime);
   const n = new Notification({
     title: t(entry.kind !== 'text' ? 'From {from}' : config.copyText ? 'Text from {from}, copied' : 'Text from {from}', { from: entry.from || t('your phone') }),
@@ -514,14 +658,14 @@ function notifyReceived(entry) {
     icon: isImage ? entry.path : path.join(ASSETS, 'app.png'),
     silent: false,
   });
-  n.on('click', () => showPanel('full', { highlight: entry.id }));
+  n.on('click', () => showPanel({ highlight: entry.id }));
   n.show();
 }
 
 function notifyRequest(p) {
   if (!config.notify || !Notification.isSupported()) return;
   const n = new Notification({ title: t('Friend request from {name}', { name: p.name }), body: t('Click to answer in Beam'), icon: path.join(ASSETS, 'app.png') });
-  n.on('click', () => showPanel('full').then(() => send('ui', { type: 'friends' })));
+  n.on('click', () => showPanel().then(() => send('ui', { type: 'friends' })));
   n.show();
 }
 
@@ -594,14 +738,25 @@ async function itemAction(id, act) {
 // ---------- startup / install ----------
 const loginOpts = () => ({ path: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()], name: 'Beam' });
 
+// Electron's own answer (openAtLogin) says no even with Beam in the list, so look for it there. `enabled` also covers
+// Windows' own switch in Task Manager → Startup.
+const startsWithWindows = () => (app.getLoginItemSettings(loginOpts()).launchItems || []).some((i) => i.name === 'Beam' && i.enabled);
+
 const SEND_TO = () => path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'SendTo');
 const launchArgs = (extra = '') => [app.isPackaged ? '' : `"${app.getAppPath()}"`, extra].filter(Boolean).join(' ');
 
+// Windows can't look inside app.asar, where the assets are once installed: there the icon is the program's own.
+const linkIcon = () => (app.isPackaged ? process.execPath : path.join(ASSETS, 'app.ico'));
+// Written again by each version, so a new icon reaches those who already had Beam.
+function startMenuLink() {
+  shell.writeShortcutLink(path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Beam.lnk'),
+    { target: process.execPath, args: launchArgs(), icon: linkIcon(), iconIndex: 0, appUserModelId: AUMID, description: t('Send files to your phone and friends') });
+  config.linked = app.getVersion();
+}
+
 function install({ startup = true } = {}) {
   if (SANDBOX) return;
-  const icon = path.join(ASSETS, 'app.ico');
-  shell.writeShortcutLink(path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Beam.lnk'),
-    { target: process.execPath, args: launchArgs(), icon, iconIndex: 0, appUserModelId: AUMID, description: t('Send files to your phone and friends') });
+  startMenuLink();
   fs.rm(path.join(SEND_TO(), 'iPhone (Beam).lnk'), { force: true }, () => {}); // name used before friends existed
   config.exe = process.execPath;
   saveConfig();
@@ -619,7 +774,7 @@ let sendToKey = '';
 function syncSendTo(force = false) {
   if (SANDBOX) return;
   if (!force && !['es', 'en'].some((l) => fs.existsSync(path.join(SEND_TO(), PHONE_LNK[l])))) return; // not installed (e.g. running from source)
-  const list = targets();
+  const list = targets().filter((x) => x.key !== PRACTICE);
   const key = JSON.stringify(list.map((t) => [t.key, t.label]));
   if (key === sendToKey && !force) return;
   sendToKey = key;
@@ -629,7 +784,7 @@ function syncSendTo(force = false) {
   } catch {}
   for (const [file, target] of want) {
     shell.writeShortcutLink(path.join(SEND_TO(), file), {
-      target: process.execPath, args: launchArgs(`--to=${target.key}`), icon: path.join(ASSETS, 'app.ico'), iconIndex: 0, description: t('Send to {to} with Beam', { to: target.label }),
+      target: process.execPath, args: launchArgs(`--to=${target.key}`), icon: linkIcon(), iconIndex: 0, description: t('Send to {to} with Beam', { to: target.label }),
     });
   }
 }
@@ -645,11 +800,23 @@ function handleArgv(argv) {
   const paths = pathsFromArgv(argv);
   const to = argv.find((a) => a.startsWith('--to='));
   if (paths.length) {
-    if (mode === 'hidden') showPanel('compact', { focus: false });
-    sendPaths(paths, targetFor(to ? to.slice(5) : config.target));
+    const target = targetFor(to ? to.slice(5) : config.target);
+    sendPaths(paths, target).then((entries) => float.showSending(entries, target));
   } else {
-    showPanel('full');
+    // Opening Beam again (a key set to launch it, the Start menu) does the same as the shortcut.
+    float.toggle();
   }
+}
+
+// ---------- what's new ----------
+// Said once, by Beam, in a bubble like any other: to those who had it before this version, and when it doesn't interrupt.
+const NEWS = '4';
+function tellNews() {
+  if (!isSetUp() || config.news === NEWS) return;
+  if (native.busy() || mode !== 'hidden' || float.busy()) return void setTimeout(tellNews, 60 * 1000);
+  config.news = NEWS;
+  saveConfig();
+  float.news(t('Beam has a new look! Copy something and press {key}, or drag it to the top of the screen.', { key: config.hotkey }), t('See what\'s new'));
 }
 
 // ---------- first-run setup ----------
@@ -742,7 +909,7 @@ function checkUpdates() {
 
 function installWhenIdle() {
   if (UPDATE_DRY_RUN) return;
-  if (mode !== 'hidden' || sending || queue.length || fetching) return setTimeout(installWhenIdle, 60 * 1000);
+  if (mode !== 'hidden' || float.busy() || sending || queue.length || fetching) return setTimeout(installWhenIdle, 60 * 1000);
   quitting = true;
   globalShortcut.unregisterAll();
   if (tray) tray.destroy();
@@ -751,6 +918,7 @@ function installWhenIdle() {
 
 function quit() {
   quitting = true;
+  native.stop();
   globalShortcut.unregisterAll();
   if (tray) tray.destroy();
   app.quit();
@@ -768,12 +936,6 @@ ipcMain.handle('browse', async () => {
   return !r.canceled;
 });
 ipcMain.handle('item', (_e, { id, act }) => itemAction(id, act));
-ipcMain.handle('set-mode', (_e, m) => {
-  if (!alive()) return mode;
-  if (m === 'compact' && mode === 'full') { mode = 'compact'; win.setBounds(boundsFor(COMPACT)); }
-  else if (m === 'full' && mode === 'compact') { mode = 'full'; win.setBounds(boundsFor(FULL)); win.focus(); markSeen(); }
-  return mode;
-});
 ipcMain.handle('hide', () => hidePanel());
 ipcMain.handle('pair', () => pairCode());
 ipcMain.handle('set-target', (_e, key) => { config.target = targetFor(key).key; saveConfig(); pushState(); return config.target; });
@@ -797,6 +959,7 @@ ipcMain.handle('set-me', async (_e, patch) => { // { name } or { lang }
   syncSendTo();
   return config.me;
 });
+ipcMain.on('writing', (_e, key) => tellWriting(key));
 ipcMain.handle('copy-text', (_e, text) => clipboard.writeText(text));
 
 // Setup window
@@ -817,6 +980,7 @@ ipcMain.handle('setup:join', async (_e, { input, name }) => {
     ? await publicCall(inv.server, '/api/pair/claim', { code: inv.code })
     : await publicCall(inv.server, '/api/join', { code: inv.code, name });
   Object.assign(config, { server: inv.server.replace(/\/+$/, ''), token: data.token });
+  config.news = NEWS; // new here: the setup already explains it as it is now
   setMe(data.user);
   dropSocket();
   install();
@@ -827,7 +991,7 @@ ipcMain.handle('setup:startup', (_e, on) => { if (!SANDBOX) app.setLoginItemSett
 ipcMain.handle('setup:status', async () => (await api('/api/status')).json());
 ipcMain.handle('setup:finish', () => {
   if (setupWin && !setupWin.isDestroyed()) setupWin.close();
-  showPanel('full');
+  showPanel();
 });
 ipcMain.handle('setup:close', () => { if (setupWin && !setupWin.isDestroyed()) setupWin.close(); });
 ipcMain.handle('set-config', (_e, patch) => {
@@ -838,9 +1002,14 @@ ipcMain.handle('set-config', (_e, patch) => {
   }
   if ('copyText' in patch) config.copyText = !!patch.copyText;
   if ('notify' in patch) config.notify = !!patch.notify;
+  if ('dragPop' in patch) config.dragPop = !!patch.dragPop;
+  if ('practice' in patch && config.practice !== !!patch.practice) { config.practice = !!patch.practice; if (config.practice) echo.hello(); }
+  if (['auto', 'full', 'light'].includes(patch.graphics)) { config.graphics = patch.graphics; config.slow = false; }
   if ('startup' in patch && !SANDBOX) app.setLoginItemSettings({ ...loginOpts(), openAtLogin: !!patch.startup });
   saveConfig();
   pushState();
+  if (patch.tips === 'again') { config.tips = {}; saveConfig(); pushState(); }
+  if ('graphics' in patch) setTimeout(() => applyGraphics(true), 250);
   return { ok: true };
 });
 ipcMain.handle('open-inbox', () => { fs.mkdirSync(INBOX, { recursive: true }); shell.openPath(INBOX); });
@@ -854,7 +1023,7 @@ ipcMain.handle('check-updates', () => { checkUpdates(); return update; });
 ipcMain.handle('install-update', () => { if (update.state === 'ready') { hidePanel(); installWhenIdle(); } });
 
 const dragIcon = () => nativeImage.createFromPath(path.join(ASSETS, 'drag.png'));
-ipcMain.on('drag-out', (e, id) => {
+function dragOut(id, page) {
   const entry = history.find((h) => h.id === id);
   if (!entry || !entry.path || !fs.existsSync(entry.path)) return;
   let icon = dragIcon();
@@ -862,7 +1031,18 @@ ipcMain.on('drag-out', (e, id) => {
     const img = nativeImage.createFromPath(entry.path);
     if (!img.isEmpty()) icon = img.resize({ width: 72 });
   }
-  e.sender.startDrag({ file: entry.path, icon });
+  page.startDrag({ file: entry.path, icon });
+}
+ipcMain.on('drag-out', (e, id) => dragOut(id, e.sender));
+
+float.init({
+  state: () => ({ lang: config.me?.lang || 'es', light: lightGraphics(), tips: config.tips, targets: targets(), target: targetFor(config.target).key, unread: unread() }),
+  light: lightGraphics, quitting: () => quitting, wantsDrag: () => isSetUp() && config.dragPop, openPanel: (from) => showPanel({ from }),
+  slow: () => tooSlow(),
+  markSeen: (ids) => { let any = false; for (const h of history) if (ids.includes(h.id) && !h.seen) h.seen = any = true; if (any) persist(); },
+  iconOf, openNews: () => showPanel().then(() => send('ui', { type: 'news' })),
+  tip: (id, n) => { const had = config.tips[id] || 0; config.tips[id] = n === 9 ? 9 : Math.min(9, had + n); saveConfig(); },
+  tellWriting, pick, targetFor, sendPaths, sendText, sendBuffer: (name, mime, buf, to) => sendBuffer(safeName(name), mime, buf, to), sendHeld, readClipboard, mimeOf, dragOut,
 });
 
 // ---------- boot ----------
@@ -872,20 +1052,25 @@ app.on('window-all-closed', (e) => e.preventDefault());
 app.whenReady().then(() => {
   if (!primary) return;
   fs.mkdirSync(INBOX, { recursive: true });
-  loadConfig();
   loadHistory();
   // First run of a new install, or an update that moved the program (e.g. from the old install.ps1 location).
   if (isSetUp() && (process.argv.includes('--install') || (app.isPackaged && config.exe !== process.execPath))) install();
+  else if (isSetUp() && app.isPackaged && !SANDBOX && config.linked !== app.getVersion()) { startMenuLink(); saveConfig(); }
   createTray();
   if (!SANDBOX) registerHotkey(config.hotkey);
   if (!hotkeyOk && !SANDBOX && Notification.isSupported()) {
     new Notification({ title: t('Beam hotkey unavailable'), body: t('{key} is used by another app. Pick another one in Beam → Settings.', { key: config.hotkey }) }).show();
   }
+  startNative();
+  setTimeout(tellNews, Number(process.env.BEAM_NEWS_AFTER) || 25 * 1000);
+  // A laptop without a usable graphics chip draws everything with the processor: light suits it better.
+  setTimeout(() => { if (chip && /software|disabled/.test(app.getGPUFeatureStatus().gpu_compositing)) tooSlow(); }, 5000);
   connect();
   initUpdates();
   powerMonitor.on('resume', dropSocket);
   powerMonitor.on('unlock-screen', () => { if (!ws) dropSocket(); });
   if (!isSetUp()) openSetup();
   else if (pathsFromArgv(process.argv).length) handleArgv(process.argv);
-  else if (process.argv.includes('--install') || process.argv.includes('--show')) showPanel('full');
+  else if (process.argv.includes('--settings')) showPanel().then(() => send('ui', { type: 'settings' }));
+  else if (process.argv.includes('--install') || process.argv.includes('--show')) showPanel();
 });
