@@ -809,11 +809,13 @@ function handleArgv(argv) {
 }
 
 // ---------- what's new ----------
-// Said once, by Beam, in a bubble like any other: to those who had it before this version, and when it doesn't interrupt.
-const NEWS = '4';
+// Said once, by Beam, in a bubble like any other: to those who had it before this version, when it doesn't interrupt and there's
+// someone to see it. Updates install while nobody is using the laptop, so 4.0.0 was telling an empty chair: hence 4.0.1 says it again.
+const NEWS = '4.0.1';
 function tellNews() {
   if (!isSetUp() || config.news === NEWS) return;
-  if (native.busy() || mode !== 'hidden' || float.busy()) return void setTimeout(tellNews, 60 * 1000);
+  const there = powerMonitor.getSystemIdleState(10) === 'active'; // not idle, not locked
+  if (!there || native.busy() || mode !== 'hidden' || float.busy()) return void setTimeout(tellNews, 15 * 1000);
   config.news = NEWS;
   saveConfig();
   float.news(t('Beam has a new look! Copy something and press {key}, or drag it to the top of the screen.', { key: config.hotkey }), t('See what\'s new'));
