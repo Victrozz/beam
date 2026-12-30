@@ -167,6 +167,18 @@ const linkPeople = (token, a, b, on) => call('/api/people/link', { token, method
 const people = (await call('/api/status', { token: OWNER })).data.people;
 check('the owner sees everyone and who they\'re friends with', people?.find((p) => p.id === eve.user.id)?.friends.join() === diego.id, JSON.stringify(people));
 check('nobody else sees who is friends with whom', (await call('/api/status', { token: DIEGO })).data.people.every((p) => Object.keys(p).sort().join() === 'id,name,state'));
+const versionOf = async () => (await call('/api/status', { token: OWNER })).data.people.find((p) => p.id === diego.id).version;
+const connects = (version) => call('/api/pending', { token: DIEGO, headers: version ? { 'x-beam': version } : {} });
+check('no version until their laptop connects', await versionOf() === null || await versionOf() === '', String(await versionOf()));
+await connects();
+check('a laptop that doesn\'t say its version is an older one', await versionOf() === '', String(await versionOf()));
+await connects('4.0.2');
+check('one that does shows up with it', await versionOf() === '4.0.2', String(await versionOf()));
+await call('/api/items', { token: DIEGO });
+check('their phone doesn\'t change it', await versionOf() === '4.0.2');
+await connects('<b>9</b>');
+check('only a version counts as one', await versionOf() === '', String(await versionOf()));
+check('nobody else gets versions', (await call('/api/status', { token: DIEGO })).data.people.every((p) => !('version' in p)) && !('version' in (await call('/api/status', { token: DIEGO })).data.me));
 check('nor can they connect people', (await linkPeople(DIEGO, eve.user.id, owner.id, true)).status === 403);
 await linkPeople(OWNER, eve.user.id, diego.id, false);
 check('the owner can disconnect two people', await names(eve.token) === '' && (await send(DIEGO, eve.user.id, 'x')).status === 404);

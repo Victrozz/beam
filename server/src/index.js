@@ -65,7 +65,7 @@ export class Hub extends DurableObject {
     `);
     this.addColumns('items', ['from_user', 'to_user', 'from_dev', 'to_dev', 'phone_got']);
     this.addColumns('subs', ['user_id']);
-    this.addColumns('users', ['lang']);
+    this.addColumns('users', ['lang', 'version']);
     // Laptop keepalives are answered without waking the object up.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => { await this.adoptOwner(); this.splitFriends(); });
@@ -270,6 +270,7 @@ export class Hub extends DurableObject {
         }));
     }
     if (path === '/api/pending' && m === 'GET') {
+      this.noteVersion(me.id, req.headers.get('x-beam')); // only laptops ask for this, each time they connect
       return json(this.sql.exec(`
         SELECT i.id, i.kind, i.name, i.mime, i.size, i.text, i.created, i.from_user, i.from_dev, f.name AS from_name
         FROM items i LEFT JOIN users f ON f.id = i.from_user
@@ -355,16 +356,23 @@ export class Hub extends DurableObject {
   isUser(id) { return this.sql.exec('SELECT 1 FROM users WHERE id = ?', String(id)).toArray().length > 0; }
 
   // Everyone else on Beam and where you stand with them: friend, received (they asked), sent (you asked) or none.
-  // The owner also gets who is friends with whom, for the friends manager.
+  // The owner also gets who is friends with whom and which Beam their laptop has, for the friends manager.
   people(me) {
     const links = this.sql.exec('SELECT a, b FROM friends').toArray();
     const asks = this.sql.exec('SELECT a, b FROM requests').toArray();
     const has = (rows, a, b) => rows.some(r => r.a === a && r.b === b);
-    return this.sql.exec('SELECT id, name FROM users WHERE id != ? ORDER BY created', me.id).toArray().map(u => ({
+    return this.sql.exec('SELECT id, name, version FROM users WHERE id != ? ORDER BY created', me.id).toArray().map(({ version, ...u }) => ({
       ...u,
       state: has(links, me.id, u.id) ? 'friend' : has(asks, u.id, me.id) ? 'received' : has(asks, me.id, u.id) ? 'sent' : 'none',
-      ...(me.id === this.owner ? { friends: links.filter(l => l.a === u.id).map(l => l.b) } : {}),
+      ...(me.id === this.owner ? { friends: links.filter(l => l.a === u.id).map(l => l.b), version } : {}),
     }));
+  }
+
+  // Which Beam the last laptop of theirs to connect has, so the owner can see who has updated. Laptops say it since 4.0.2:
+  // '' is one that doesn't, so older, and NULL that none has connected yet. Only the version: not when it was, nor which laptop.
+  noteVersion(id, said) {
+    const version = /^\d{1,3}\.\d{1,3}\.\d{1,3}(-[a-z0-9.]{1,12})?$/.test(said || '') ? said : '';
+    if (this.sql.exec('UPDATE users SET version = ? WHERE id = ? AND version IS NOT ? RETURNING id', version, id, version).toArray().length) this.tell(this.owner, { type: 'presence' });
   }
 
   // Asks someone to be friends; if they had already asked you, that's a yes.

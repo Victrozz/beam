@@ -36,7 +36,7 @@ Your phone doesn't install anything from a store: Beam on the phone is a web app
 - You can send things to your friends: whoever invited you, the people you invited, and anyone who accepts your friend request. To bring in someone new: **+ Add friends**, at the end of your friends → **Invite a friend**. It copies a link that works once, for 14 days. Send it to them.
 - You only see each other's names, never which devices a friend has or whether they're on.
 - **+ Add friends** also lists everyone on your Beam server. **Add** sends a friend request, which they accept or not, on the laptop or the phone. **Remove** works both ways: neither can send to the other.
-- Whoever runs the server also gets the **Friends manager** there, on the laptop: who is friends with whom, to connect or disconnect any two without a request.
+- Whoever runs the server also gets the **Friends manager** there, on the laptop: who is friends with whom, to connect or disconnect any two without a request, and which version of Beam each one's laptop has. The server keeps only that version, not when they connected.
 - Change your name in **Settings → Your name**, and the language in **Settings → Language**: Spanish or English, for your laptop and your phone at once. New accounts start in Spanish.
 - New phone or second laptop? **Settings → Pair a phone → Show code**. A laptop's setup accepts that 6-digit code too ("Already use Beam on another device?").
 

@@ -416,7 +416,13 @@ function renderPeople() {
   lastPeopleKey = key;
   const box = $('#peopleRows');
   const all = [{ id: S.me.id, name: t('You') }, ...people];
-  box.innerHTML = people.map((p) => `<div class="person"><div class="t">${esc(p.name)}</div><div class="person-chips">${
+  // Laptops say their version since 4.0.2, each time they connect.
+  const beamOf = ({ version: v }) => {
+    const old = v === '' || (v && v.localeCompare(S.settings.version, 'en', { numeric: true }) < 0);
+    return `<span class="ver${old ? ' old' : v ? ' now' : ''}"${v == null ? ` title="${esc(t('Their laptop hasn\'t connected since Beam started keeping this, or they only use the phone'))}"` : ''}>${
+      esc(v ? `Beam ${v}` : t(v === '' ? 'Older than 4.0.2' : 'Version not known yet'))}</span>`;
+  };
+  box.innerHTML = people.map((p) => `<div class="person"><div class="person-head"><div class="t">${esc(p.name)}</div>${beamOf(p)}</div><div class="person-chips">${
     all.filter((o) => o.id !== p.id).map((o) => {
       const on = p.friends.includes(o.id);
       return `<button class="chip${on ? ' on' : ''}" data-a="${esc(p.id)}" data-b="${esc(o.id)}" aria-pressed="${on}"

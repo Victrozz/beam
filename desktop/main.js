@@ -316,7 +316,7 @@ async function api(p, opts = {}, retried = false) {
   if (!isSetUp()) throw new Error('Beam isn\'t set up yet');
   let res;
   try {
-    res = await fetch(config.server + p, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${config.token}` } });
+    res = await fetch(config.server + p, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${config.token}`, 'X-Beam': app.getVersion() } });
   } catch {
     if (!retried && await checkRoute(config.server)) return api(p, opts, true); // found a way past a block
     throw new Error('No connection');
