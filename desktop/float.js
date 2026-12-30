@@ -7,7 +7,7 @@ const { native } = require('./native');
 
 const PIECES = { w: 980, h: 400 };
 const CHAT = { w: 380, h: 640 };
-const KEEP_WARM = 60 * 1000; // a hidden window is let go after this; an idle tray app shouldn't hold a page
+const KEEP_WARM = 60 * 1000; // the chat is let go after being hidden this long; the row stays loaded, see warm()
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let app; // what main.js lends us, see init()
@@ -36,6 +36,7 @@ function makeWindow(page, boundsOn) {
     win.webContents.on('will-navigate', (e) => e.preventDefault()); // dropping a file must never navigate away
     win.on('close', (e) => { if (!app.quitting()) { e.preventDefault(); me.hide(); } });
     win.on('closed', () => { if (me.win === win) Object.assign(me, { win: null, ready: null, shown: false, through: null }); });
+    win.webContents.on('render-process-gone', () => { if (me.win === win) { win.destroy(); if (page === 'pieces') setTimeout(warm, 5000); } });
     // Clicking elsewhere puts the row away. Right after it comes that isn't you: a key set to launch Beam starts it as a new
     // program, and Windows passes the keyboard around while that one closes again.
     if (page === 'pieces') win.on('blur', () => {
@@ -65,7 +66,7 @@ function makeWindow(page, boundsOn) {
     if (!me.alive()) return;
     me.win.hide();
     clearTimeout(me.unload);
-    me.unload = setTimeout(() => { if (!me.shown && me.alive()) me.win.destroy(); }, KEEP_WARM);
+    me.unload = setTimeout(() => { if (!me.shown && me.alive() && !(page === 'pieces' && app.wantsDrag())) me.win.destroy(); }, KEEP_WARM);
   };
   return me;
 }
@@ -144,6 +145,10 @@ async function preview(file, mime) {
 }
 
 // ---------- something is being dragged, in any program ----------
+// The row is loaded before it's needed and stays that way, for some 20 MB. Loading it when a drag starts takes 0.3 s on a fast
+// laptop but over 2 on a slow one, and by then people have let go: to them Beam just didn't do anything.
+function warm() { if (native.ok && app.wantsDrag()) pieces.load().catch(() => {}); }
+let inWindow = false; // Beam's own window is open, so that's where to drop it: the row stays away
 let dragging = false, follow = null, peekTimer = null, pressed = false, loose = 0, since = 0;
 const LONGEST_DRAG = 90 * 1000;
 native.onDrag = (on) => {
@@ -153,19 +158,22 @@ native.onDrag = (on) => {
     pressed = false;
     loose = 0;
     since = Date.now();
-    if (!app.wantsDrag()) return;
-    pieces.load();
+    if (!app.wantsDrag() && !app.windowOpen()) return;
+    if (!app.windowOpen()) pieces.load();
     // A click that slips a little is also a drag for a moment: only react to the ones that last.
     peekTimer = setTimeout(async () => {
       dragging = true;
-      await pieces.load();
+      inWindow = app.windowOpen();
+      if (inWindow) app.dragOverWindow(true); else await pieces.load();
       if (!dragging) return;
-      if (!pieces.shown) { out = false; pieces.setThrough(true); pieces.show(); pieces.send('peek'); takePicture(pieces); }
+      if (!inWindow && !pieces.shown) { out = false; pieces.setThrough(true); pieces.show(); pieces.send('peek'); takePicture(pieces); }
       clearInterval(follow);
       follow = setInterval(followDrag, 40);
     }, 160);
   } else if (dragging) {
     dragging = false;
+    if (inWindow) app.dragOverWindow(false);
+    inWindow = false;
     if (chat.shown) chat.setThrough(true);
     pieces.send('drag-end');
     chat.send('drag-end');
@@ -182,7 +190,7 @@ function followDrag() {
     const b = chat.win.getBounds(), r = chat.region;
     chat.setThrough(!(p.x > b.x + r.left - 40 && p.x < b.x + b.width && p.y > b.y + r.top - 30 && p.y < b.y + r.bottom + 40));
   }
-  if (!pieces.shown || !pieces.alive() || called) return;
+  if (inWindow || !pieces.shown || !pieces.alive() || called) return;
   let b = pieces.win.getBounds();
   if (!out && screen.getDisplayNearestPoint(p).id !== screen.getDisplayMatching(b).id) { pieces.shown = false; pieces.show(); b = pieces.win.getBounds(); }
   const dx = Math.abs(p.x - (b.x + b.width / 2)), dy = p.y - b.y;
@@ -276,7 +284,7 @@ async function showSending(entries, target) {
 }
 
 module.exports = {
-  init, toggle, openPieces, takePicture, news, showSending, arrive, compose,
+  init, warm, toggle, openPieces, takePicture, news, showSending, arrive, compose,
   state: () => { for (const me of [pieces, chat]) me.send('state', app.state()); },
   sent: (entry) => { for (const me of [pieces, chat]) me.send('sent', { id: entry.id, ...result(entry) }); },
   typing: (key) => { if (chat.shown) chat.send('typing', { key }); },

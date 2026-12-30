@@ -14,6 +14,8 @@ If Windows says *"Windows protected your PC"*, click **More info → Run anyway*
 
 Beam explains the rest as you go, in one short line at a time. It's all in Settings → What's new.
 
+4.0.3: on slower laptops, your friends come out as soon as you start dragging. And if Beam's window is open, it stays open while you drag, so you can drop things on someone there.
+
 4.0.2: whoever runs the server sees in the Friends manager which version each laptop has.
 
 4.0.1: What's new waits until you're at the laptop, instead of showing up while nobody is there.

@@ -25,7 +25,7 @@ const ES = {
   'For someone who doesn\'t have Beam yet': 'Para quien aún no tiene Beam', 'Get link': 'Crear enlace', 'Copied. Send it to them; it works once, for 14 days.': 'Copiado. Envíaselo; sirve una vez, durante 14 días.',
   'Invite link copied. Send it to your friend': 'Enlace copiado. Envíaselo a tu amigo', 'Copied': 'Copiado',
   'Friends manager': 'Gestor de amigos', 'Who is friends with whom, and the Beam their laptop has. Click a name to connect or disconnect them, no request needed. Only you see this.': 'Quién es amigo de quién y qué Beam tiene su portátil. Haz clic en un nombre para conectarlos o separarlos, sin solicitud. Solo lo ves tú.',
-  'Older than 4.0.2': 'Anterior a la 4.0.2', 'Version not known yet': 'Versión aún desconocida', 'Their laptop hasn\'t connected since Beam started keeping this, or they only use the phone': 'Su portátil no se ha conectado desde que Beam guarda esto, o solo usa el móvil',
+  'Drop it on someone': 'Suéltalo sobre alguien', 'Older than 4.0.2': 'Anterior a la 4.0.2', 'Version not known yet': 'Versión aún desconocida', 'Their laptop hasn\'t connected since Beam started keeping this, or they only use the phone': 'Su portátil no se ha conectado desde que Beam guarda esto, o solo usa el móvil',
   'You': 'Tú', 'Friends. Click to disconnect': 'Son amigos. Clic para separarlos', 'Not friends. Click to connect': 'No son amigos. Clic para conectarlos',
   'Wants to be friends': 'Quiere que seáis amigos', 'Request sent': 'Solicitud enviada', 'Accept': 'Aceptar', 'No': 'No', 'Cancel': 'Cancelar', 'Add': 'Añadir', 'Sure?': '¿Seguro?',
   'You and {name} are friends now': '{name} y tú ya sois amigos', 'Request sent to {name}': 'Solicitud enviada a {name}', '{name} removed': 'Has quitado a {name}',

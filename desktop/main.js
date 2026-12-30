@@ -232,13 +232,32 @@ function ensureWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
   win.setAlwaysOnTop(true, 'pop-up-menu');
-  win.on('blur', () => { if (mode === 'full') send('ui', { type: 'blur' }); });
+  win.on('blur', leave);
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); hidePanel(); } });
   win.on('closed', () => { win = null; windowReady = null; });
   win.webContents.on('will-navigate', (e) => e.preventDefault()); // dropping a file must never navigate away
   windowReady = new Promise((resolve) => win.webContents.once('did-finish-load', () => { send('state', snapshot()); findIcons(); resolve(); }));
   win.loadFile(path.join(__dirname, 'ui', 'panel.html'));
   return windowReady;
+}
+
+// Clicking somewhere else puts the window away. Picking something up there doesn't: you may be about to drop it in here. Which of
+// the two it is only shows once the button is let go, or the drag is under way.
+let leaving = null, dragged = false;
+function leave() {
+  clearTimeout(leaving);
+  if (mode !== 'full' || !alive() || win.isFocused()) { dragged = false; return; }
+  if (native.held()) { leaving = setTimeout(leave, 80); return; }
+  if (!dragged) return send('ui', { type: 'blur' });
+  dragged = false;
+  const p = screen.getCursorScreenPoint(), b = win.getBounds();
+  if (p.x > b.x && p.x < b.x + b.width && p.y > b.y && p.y < b.y + b.height) win.focus(); // dropped in here: you're using it
+  else leaving = setTimeout(leave, 8000); // it slipped, or there's another one coming
+}
+function dragOverWindow(on) {
+  if (on) dragged = true;
+  send('ui', { type: 'drag', on });
+  if (!on) leave();
 }
 
 let unloadTimer = null;
@@ -994,6 +1013,7 @@ ipcMain.handle('setup:status', async () => (await api('/api/status')).json());
 ipcMain.handle('setup:finish', () => {
   if (setupWin && !setupWin.isDestroyed()) setupWin.close();
   showPanel();
+  float.warm();
 });
 ipcMain.handle('setup:close', () => { if (setupWin && !setupWin.isDestroyed()) setupWin.close(); });
 ipcMain.handle('set-config', (_e, patch) => {
@@ -1004,7 +1024,7 @@ ipcMain.handle('set-config', (_e, patch) => {
   }
   if ('copyText' in patch) config.copyText = !!patch.copyText;
   if ('notify' in patch) config.notify = !!patch.notify;
-  if ('dragPop' in patch) config.dragPop = !!patch.dragPop;
+  if ('dragPop' in patch) { config.dragPop = !!patch.dragPop; float.warm(); }
   if ('practice' in patch && config.practice !== !!patch.practice) { config.practice = !!patch.practice; if (config.practice) echo.hello(); }
   if (['auto', 'full', 'light'].includes(patch.graphics)) { config.graphics = patch.graphics; config.slow = false; }
   if ('startup' in patch && !SANDBOX) app.setLoginItemSettings({ ...loginOpts(), openAtLogin: !!patch.startup });
@@ -1039,7 +1059,7 @@ ipcMain.on('drag-out', (e, id) => dragOut(id, e.sender));
 
 float.init({
   state: () => ({ lang: config.me?.lang || 'es', light: lightGraphics(), tips: config.tips, targets: targets(), target: targetFor(config.target).key, unread: unread() }),
-  light: lightGraphics, quitting: () => quitting, wantsDrag: () => isSetUp() && config.dragPop, openPanel: (from) => showPanel({ from }),
+  light: lightGraphics, quitting: () => quitting, wantsDrag: () => isSetUp() && config.dragPop, windowOpen: () => mode === 'full' && alive(), dragOverWindow, openPanel: (from) => showPanel({ from }),
   slow: () => tooSlow(),
   markSeen: (ids) => { let any = false; for (const h of history) if (ids.includes(h.id) && !h.seen) h.seen = any = true; if (any) persist(); },
   iconOf, openNews: () => showPanel().then(() => send('ui', { type: 'news' })),
@@ -1064,6 +1084,7 @@ app.whenReady().then(() => {
     new Notification({ title: t('Beam hotkey unavailable'), body: t('{key} is used by another app. Pick another one in Beam → Settings.', { key: config.hotkey }) }).show();
   }
   startNative();
+  setTimeout(float.warm, 3000); // once the rest has started
   setTimeout(tellNews, Number(process.env.BEAM_NEWS_AFTER) || 25 * 1000);
   // A laptop without a usable graphics chip draws everything with the processor: light suits it better.
   setTimeout(() => { if (chip && /software|disabled/.test(app.getGPUFeatureStatus().gpu_compositing)) tooSlow(); }, 5000);

@@ -111,6 +111,8 @@ beam.onUi((m) => {
   } else if (m.type === 'blur') {
     // It leaves when you go do something else, unless this window is the only place to drop things on.
     if (!dialogOpen && !recording && S?.settings.canDragPop) beam.hide();
+  } else if (m.type === 'drag') {
+    dragAround(m.on);
   } else if (m.type === 'settings') {
     openSheet('#sheet');
     const row = $('#graphicsSeg').closest('.srow'); // scrollIntoView would also push the sheet sideways while it slides in
@@ -270,7 +272,19 @@ function lift(key) {
   const x = S?.targets.find((y) => y.key === (key || S.target));
   if (x) say('over', `${t('Release to send')} ${t('to {to}', { to: x.short })}`);
 }
-function dropOver() { dragDepth = 0; card.classList.remove('over'); lift(null); say('idle'); }
+function dropOver() { dragDepth = 0; lift(null); showDrag(); }
+// Something is being dragged, still outside: the people light up, so it's clear where it goes.
+let dragOn = false;
+function showDrag() {
+  card.classList.toggle('over', dragOn);
+  if (dragOn) say('over', t('Drop it on someone')); else if ($('#now').dataset.state === 'over') say('idle');
+}
+function dragAround(on) {
+  if (internalDrag) return;
+  dragOn = on;
+  if (on) closeSheet();
+  if (dragDepth <= 0) showDrag();
+}
 document.addEventListener('dragenter', (e) => {
   e.preventDefault();
   if (internalDrag) return;
@@ -284,6 +298,7 @@ document.addEventListener('drop', async (e) => {
   e.preventDefault();
   if (internalDrag) { internalDrag = false; return; }
   const to = overWho, dt = e.dataTransfer, paths = [], blobs = [];
+  dragOn = false;
   dropOver();
   // All of it before waiting for anything: what was dropped is only there during this event.
   for (const f of dt.files) { const p = beam.pathFor(f); if (p) paths.push(p); else blobs.push(f); } // no path: e.g. an image dragged from a browser
